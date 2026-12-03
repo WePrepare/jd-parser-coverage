@@ -2,7 +2,7 @@
   "module": "M02",
   "name": "JD Parser & Coverage Planner",
   "spec": "plan_in_depth/M02_JD_Parser.md",
-  "repo": "https://github.com/MNEMOS-PREP/jd-parser-coverage",
+  "repo": "https://github.com/WePrepare/jd-parser-coverage",
   "owner": "E3",
   "phase": "1",
   "ports": {
@@ -10,7 +10,7 @@
     "frontend": 5202
   },
   "core": {
-    "repo": "https://github.com/MNEMOS-PREP/Platform_Core",
+    "repo": "https://github.com/WePrepare/Platform_Core",
     "version": "v0.6.0"
   },
   "_comment_depends_on": [
@@ -25,7 +25,7 @@
     {
       "module": "M04",
       "name": "Skill Graph & MNEMOS Memory",
-      "repo": "https://github.com/MNEMOS-PREP/Memory",
+      "repo": "https://github.com/WePrepare/Memory",
       "reason": "the concept ontology to scan a JD against, label resolution, and candidate mastery for the coverage gap",
       "on_missing": "Your gaps against this JD — needs M04 Skill Graph. We still read the requirements out of the JD; we just can't say yet which of them you're weak on.",
       "base_url": "http://127.0.0.1:8104",
@@ -35,7 +35,7 @@
     {
       "module": "M01",
       "name": "Resume Ingestion & Claim Extraction",
-      "repo": "https://github.com/MNEMOS-PREP/resume-ingestion",
+      "repo": "https://github.com/WePrepare/resume-ingestion",
       "reason": "the student's resume, to check the eligibility bar against their actual CGPA (FR-2.15) and to say which requirements their resume evidences",
       "on_missing": "Your resume against this job - needs M01 Resume Ingestion. We can still show what the posting asks for and where you stand against the Skill Graph; we just can't tell you whether you clear the CGPA cutoff or which requirements your resume actually mentions.",
       "base_url": "http://127.0.0.1:8101",
@@ -45,7 +45,7 @@
     {
       "module": "M15",
       "name": "Company Guider",
-      "repo": "https://github.com/MNEMOS-PREP/Company_Guider",
+      "repo": "https://github.com/WePrepare/Company_Guider",
       "reason": "company alias resolution, the drive variant this posting is for, and the topics students report being asked at this company (FR-2.13)",
       "on_missing": "What this company actually asks - needs M15 Company Guider. We can still read the posting and plan your questions from it; we just can't tell you what students who sat this drive reported, or check the posting's package and bond against them.",
       "base_url": "http://127.0.0.1:8115",
