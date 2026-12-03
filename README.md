@@ -8,7 +8,7 @@
 > Spec: [plan_in_depth/M02_JD_Parser.md](plan_in_depth/M02_JD_Parser.md) · Ports: API `8102`, web `5202` ([PORTS.txt](PORTS.txt))
 
 ```bash
-git clone https://github.com/MNEMOS-PREP/jd-parser-coverage
+git clone https://github.com/WePrepare/jd-parser-coverage
 cd jd-parser-coverage
 python -m venv Backend/.venv && Backend/.venv/Scripts/python -m pip install -e ".[dev]"
 Backend/.venv/Scripts/python -m pytest       # 13 passed, no network, no API key
