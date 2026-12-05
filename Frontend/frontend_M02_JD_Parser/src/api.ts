@@ -93,10 +93,29 @@ export function useModuleStatus() {
   });
 }
 
+/**
+ * `/v1/deps` as M02 answers it: a bare list.
+ *
+ * In the platform every module serves that path, and only the shell's dev
+ * server routes it to the screen asking. Where that routing is missing - the
+ * production build - another module's `{module, dependencies}` arrived here,
+ * every `.find`/`.some` on it threw, and the whole JD screen crashed
+ * (Deployment_Analysis FINDINGS B5). An answer that is not M02's reads as
+ * "unknown" (no rows), never as a crash and never as another module's list.
+ */
+export function asOwnDeps(payload: unknown): Deps {
+  if (Array.isArray(payload)) return payload as Deps;
+  if (payload && typeof payload === "object" && (payload as { module?: unknown }).module === "M02") {
+    const list = (payload as { dependencies?: unknown }).dependencies;
+    return Array.isArray(list) ? (list as Deps) : [];
+  }
+  return [];
+}
+
 export function useDeps() {
   return useQuery({
     queryKey: m02Keys.deps,
-    queryFn: () => api.get<Deps>("/v1/deps"),
+    queryFn: async () => asOwnDeps(await api.get<unknown>("/v1/deps")),
     retry: false,
   });
 }
