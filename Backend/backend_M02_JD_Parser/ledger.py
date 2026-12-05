@@ -55,8 +55,9 @@ disputes queue assumes it). A mutated row keeps only the verdict.
 
 from __future__ import annotations
 
+import threading
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Field, SQLModel
 
@@ -75,8 +76,28 @@ STATES = (PLANNED, ASKED, ANSWERED, SCORED, SKIPPED)
 _PROGRESS = {PLANNED: 0, ASKED: 1, ANSWERED: 2, SKIPPED: 3, SCORED: 4}
 
 
+_clock_lock = threading.Lock()
+_last_stamp = datetime.min.replace(tzinfo=UTC)
+
+
 def _utcnow() -> datetime:
-    return datetime.now(UTC)
+    """Now, and always strictly after the last time this process handed out.
+
+    "The newest wins" (a re-score over a score, the latest `scored` row) is
+    decided by these timestamps. The wall clock alone cannot decide it: on
+    Windows it ticks every 15.6 ms (13 distinct values in 200,000 reads), so a
+    score and its re-score landing in one tick TIED, and the older one could
+    win. A dispute's "scored 0.5, re-scored 0.75" then read as 0.5 alone
+    (Deployment_Analysis clearance, 2026-12-05). One microsecond past the last
+    stamp breaks every tie, in arrival order.
+    """
+    global _last_stamp
+    with _clock_lock:
+        now = datetime.now(UTC)
+        if now <= _last_stamp:
+            now = _last_stamp + timedelta(microseconds=1)
+        _last_stamp = now
+        return now
 
 
 class CoverageLedger(SQLModel, table=True):
