@@ -177,7 +177,7 @@ export function Empty({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-panel border border-dashed border-line-strong px-6 py-10 text-center">
+    <div className="rounded-panel border border-line px-6 py-10 text-center">
       <p className="font-semibold text-ink">{title}</p>
       {children && (
         <div className="mx-auto mt-1.5 max-w-md text-sm text-ink-soft">
