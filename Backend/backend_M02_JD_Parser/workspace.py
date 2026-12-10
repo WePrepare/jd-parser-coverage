@@ -27,6 +27,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from ai_core.guard import require_candidate
+from ai_core.identity import Principal
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -34,6 +36,7 @@ from sqlalchemy import JSON, Column
 from sqlmodel import Field as SQLField
 from sqlmodel import Session, SQLModel, select
 
+from backend_M02_JD_Parser.erase import erase
 from backend_M02_JD_Parser.models import JobDescription
 from backend_M02_JD_Parser.router import _effective_set, enforce_access, get_db
 from backend_M02_JD_Parser.tailoring import TailorIn, TailorReport, analyse, summary
@@ -210,6 +213,20 @@ def save_workspace(
     session.commit()
     session.refresh(row)
     return _out(row, jd)
+
+
+@router.delete("/jds/candidate/{candidate_id}", tags=["rights"])
+def erase_candidate(
+    candidate_id: uuid.UUID,
+    principal: Principal | None = Depends(enforce_access),
+    session: Session = Depends(get_db),
+) -> dict:
+    """Settings' "Delete everything", M02's part (2026-12-10): every saved job, coverage ledger
+    and requirement edit held on this student. The shared parses stay. The student or an admin
+    only."""
+    require_candidate(principal, candidate_id)
+    removed = erase(session, candidate_id)
+    return {"module": "M02", "candidate_id": str(candidate_id), "deleted": removed}
 
 
 @router.delete("/jds/{jd_id}/workspace/{candidate_id}", status_code=status.HTTP_204_NO_CONTENT)

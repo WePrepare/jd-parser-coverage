@@ -62,6 +62,12 @@ SERVICE_ROUTES: dict[tuple[str, str], tuple[str, str, str]] = {
         "Backend/backend_M13_Evaluation_Engine/emit.py",
         "/turns/{turn_id}/score",
     ),
+    # Settings' "Delete everything" asks every module to erase the student (2026-12-10).
+    ("DELETE", "/v1/jds/candidate/{candidate_id}"): (
+        "Platform_Shell",
+        "src/lib/erase.ts",
+        "/jds/candidate/",
+    ),
 }
 
 
