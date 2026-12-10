@@ -230,16 +230,20 @@ export function ParsePage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={12}
-              placeholder={SAMPLE}
+              // A hint, not a filled-in example: the sample sat in the box looking like text already pasted
+              // (round 3). "Use a sample campus JD" below fills the real one in.
+              placeholder="Paste the posting here"
               required
             />
 
             {parse.isError && (
               <ErrorNote>
-                The parse failed. Check that the API is up on :8102 &mdash;{" "}
-                {parse.error instanceof Error
-                  ? parse.error.message
-                  : "unknown error"}
+                We couldn&rsquo;t read it just now. Try again in a moment; if it keeps failing, the reading service is
+                down.{" "}
+                <details className="mt-1 inline text-xs">
+                  <summary>Technical detail</summary>
+                  {parse.error instanceof Error ? parse.error.message : "unknown error"}
+                </details>
               </ErrorNote>
             )}
 
