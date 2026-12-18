@@ -238,12 +238,12 @@ export function ParsePage() {
 
             {parse.isError && (
               <ErrorNote>
-                We couldn&rsquo;t read it just now. Try again in a moment; if it keeps failing, the reading service is
-                down.{" "}
-                <details className="mt-1 inline text-xs">
-                  <summary>Technical detail</summary>
-                  {parse.error instanceof Error ? parse.error.message : "unknown error"}
-                </details>
+                We couldn&rsquo;t read this posting just now. Try again in a moment.
+                {parse.error instanceof Error && (
+                  <span className="mt-1 block text-xs opacity-80">
+                    Details: {parse.error.message}
+                  </span>
+                )}
               </ErrorNote>
             )}
 
