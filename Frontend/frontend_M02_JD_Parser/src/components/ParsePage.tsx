@@ -230,7 +230,9 @@ export function ParsePage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={12}
-              placeholder={SAMPLE}
+              // A hint, not a filled-in example: the sample sat in the box looking like text already pasted
+              // (round 3). "Use a sample campus JD" below fills the real one in.
+              placeholder="Paste the posting here"
               required
             />
 
