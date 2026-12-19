@@ -30,6 +30,35 @@ engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
 )
+MIGRATIONS = Path(__file__).with_name("migrations")
+
+
+def migrate(target=None) -> None:
+    """Bring M02's schema to the newest revision in migrations/. Idempotent.
+
+    Until 2026-12-20 this was create_all, which never changes a table that exists, so a
+    column added to a model never reached a running database (readiness scan, high).
+    Platform_Core's `ai_core.migrate.upgrade` runs the revisions now. A database made by
+    create_all is stamped at the baseline first and kept as it is. Core's own adoption
+    finds a module's tables by their `m02_` prefix, which M02's tables predate, so here
+    they are found by the models' own table names.
+    """
+    from ai_core.migrate import upgrade, version_table
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    target = target or engine
+    names = set(inspect(target).get_table_names())
+    if version_table("m02") not in names and names & set(SQLModel.metadata.tables):
+        with target.begin() as connection:
+            cfg = Config()
+            cfg.set_main_option("script_location", str(MIGRATIONS))
+            cfg.set_main_option("version_table", version_table("m02"))
+            cfg.attributes["connection"] = connection
+            command.stamp(cfg, "0001")
+        log.info("M02: existing database adopted at revision 0001")
+    upgrade("m02", target, str(MIGRATIONS))
 
 
 @asynccontextmanager
@@ -38,8 +67,8 @@ async def lifespan(_app: FastAPI):
     # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
     # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
     install_from_env()
-    SQLModel.metadata.create_all(engine)
-    log.info("M02 database tables created.")
+    migrate()
+    log.info("M02 database at the newest migration.")
     yield
 
 
