@@ -12,9 +12,9 @@ works before the module has ever started. Each run used to add both again.
 
 import uuid
 
-from backend_M02_JD_Parser.app import engine
+from backend_M02_JD_Parser.app import engine, migrate
 from backend_M02_JD_Parser.models import JobDescription
-from sqlmodel import Session, SQLModel, select
+from sqlmodel import Session, select
 
 #: Seeded JDs are named by what they are, so a second run finds the first.
 _SEED = uuid.UUID("5eed0000-0000-4000-8000-000000000002")
@@ -66,7 +66,7 @@ def seed():
 
     for j in jds:
         j.id = uuid.uuid5(_SEED, f"{j.company_name}|{j.role_title}")
-    SQLModel.metadata.create_all(engine)
+    migrate(engine)
     with Session(engine) as session:
         # By id, and by name: a database seeded by the old script holds the
         # same JDs under random ids.
