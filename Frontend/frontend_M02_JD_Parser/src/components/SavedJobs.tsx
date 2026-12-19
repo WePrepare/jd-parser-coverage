@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import { isStaff, useSession } from "@ai/core";
 import { deleteTailored } from "@ai/m01";
 
 import { useForgetJob, useSaveWorkspace, useSavedJobs } from "../api";
@@ -147,7 +148,10 @@ function Row({ job, candidateId }: { job: WorkspaceOut; candidateId: string }) {
 
 export function SavedJobs() {
   const candidateId = useCandidateId();
-  const jobs = useSavedJobs(candidateId);
+  // Saved jobs are a student's (2026-12-10). Staff opening this page asked for their own and were
+  // refused (403) on every visit; a staff member has none to show.
+  const staff = isStaff(useSession());
+  const jobs = useSavedJobs(staff ? undefined : candidateId);
   if (jobs.isLoading) {
     return (
       <Section label="Your job descriptions">
