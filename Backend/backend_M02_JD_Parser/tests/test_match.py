@@ -111,6 +111,7 @@ def m01_fixture(monkeypatch, m04):
                     raise urllib.error.URLError("connection refused (test)")
                 return _M01Response({"status": "ok", "module": "M01"})
             if "/v1/resumes/candidate/" in url:
+                self.last_request = req
                 return _M01Response(self.resumes)
             raise AssertionError(f"unexpected M01 call: {url}")
 
@@ -118,6 +119,15 @@ def m01_fixture(monkeypatch, m04):
     monkeypatch.setattr(urllib.request, "urlopen", fake.urlopen)
     yield fake
     router_module.dependency_registry.cache_clear()
+
+
+def test_match_authenticates_the_forwarded_student(m01, monkeypatch):
+    monkeypatch.setenv("SERVICE_SECRET", "test-peer")
+    m01.up()
+    candidate = str(uuid.uuid4())
+    router_module._m01_get(f"/v1/resumes/candidate/{candidate}", candidate_id=candidate)
+    assert m01.last_request.get_header("X-candidate-id") == candidate
+    assert m01.last_request.unredirected_hdrs["X-service-secret"] == "test-peer"
 
 
 @pytest.fixture(name="matched")

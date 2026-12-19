@@ -169,10 +169,10 @@ function Headline({ coverage }: { coverage: Coverage }) {
   if (coverage_score === null) {
     const reason =
       measured_against === null
-        ? "M04 Skill Graph isn't running, so nothing has been compared yet."
-        : "M04 is running, but it holds no measurement for any of these topics yet.";
+        ? "Your skill graph can't be compared right now, so nothing has been compared yet."
+        : "Your skill graph has no measurement for any of these topics yet.";
     return (
-      <div className="rounded-panel border border-dashed border-line-strong px-4 py-3.5">
+      <div className="rounded-panel border border-line px-4 py-3.5">
         <p className="text-sm font-medium text-ink">Not measured yet</p>
         <p className="mt-1 max-w-xl text-sm text-ink-soft">
           {reason} The {requirement_count} requirement

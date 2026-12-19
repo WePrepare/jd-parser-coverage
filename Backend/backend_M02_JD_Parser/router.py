@@ -24,6 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ai_core import service
 from ai_core.concepts import normalise_alias
 from ai_core.dependencies import DependencyRegistry, DependencyStatus
 from ai_core.guard import candidate_guard
@@ -209,6 +210,8 @@ def _m04_get(path: str, candidate_id: uuid.UUID | str | None = None) -> Any | No
     if candidate_id is not None:
         headers.update({"X-Role": "student", "X-Candidate-Id": str(candidate_id)})
     request = urllib.request.Request(f"{dep.base_url.rstrip('/')}{path}", headers=headers)
+    if candidate_id is not None:
+        request.add_unredirected_header(service.HEADER, service.secret())
     try:
         with urllib.request.urlopen(request, timeout=2.0) as response:
             return json.loads(response.read())
@@ -979,9 +982,8 @@ def _m01_get(path: str, *, candidate_id: str) -> Any | None:
     caller may see this candidate; passing the header on is how that decision
     travels rather than being made twice with two chances to differ.
 
-    A service token would be worse here even though it is the usual answer:
-    it would let M02 read any resume, and the only thing standing between that
-    and a leak would be M02 never having a bug.
+    In signed mode M01 also requires proof that a trusted peer sent those
+    headers. Keep that proof on the initial request only.
     """
     deps = dependency_registry()
     dep = deps.get("M01")
@@ -995,6 +997,7 @@ def _m01_get(path: str, *, candidate_id: str) -> Any | None:
             "User-Agent": USER_AGENT,
         },
     )
+    request.add_unredirected_header(service.HEADER, service.secret())
     try:
         with urllib.request.urlopen(request, timeout=2.0) as response:
             return json.loads(response.read())
