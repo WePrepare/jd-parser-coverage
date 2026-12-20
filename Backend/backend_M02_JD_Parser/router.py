@@ -83,6 +83,7 @@ from .extract import (
     prose_surfaces,
     slash_parts,
 )
+from .subjects import expand_subjects
 
 
 def get_db():
@@ -217,6 +218,29 @@ def _m04_get(path: str, candidate_id: uuid.UUID | str | None = None) -> Any | No
             return json.loads(response.read())
     except Exception:
         return None
+
+
+def subject_mastery(
+    members: list[str], measured_map: dict[str, dict[str, Any]]
+) -> tuple[float | None, float | None]:
+    """(mastery, confidence) for a whole subject, from the topics under it that have been measured.
+
+    Mastery is the mean over the measured topics. Confidence is their mean confidence, scaled by the share of the
+    subject measured: one topic out of twelve cannot make the subject "strong", and the ordinary not-measured
+    threshold then says so, rather than a number that looks like a finding.
+    """
+    measured = []
+    for concept in members:
+        row = measured_map.get(concept)
+        if row and row.get("mastery_p") is not None:
+            confidence = confidence_from(row.get("se_effective", row.get("se")))
+            measured.append((row["mastery_p"], confidence if confidence is not None else 1.0))
+    if not measured:
+        return None, None
+    share = len(measured) / len(members)
+    mastery = sum(m for m, _ in measured) / len(measured)
+    confidence = (sum(c for _, c in measured) / len(measured)) * share
+    return mastery, confidence
 
 
 def get_m04_concepts() -> list[dict[str, Any]]:
@@ -588,6 +612,17 @@ def parse_jd(
         else:
             unresolved.append(label)
 
+    # A posting that names a whole subject ("Operating systems") asks for the topics under it. M04 has no concept
+    # that size, so it was "no concept yet" (finding 37). Grounded in the subject's concepts, as M04 serves them.
+    known_ids = {str(c.get("id")) for c in concepts if c.get("id")}
+    subject_concepts, redundant_subjects = expand_subjects(labels, set(concepts_by_label), known_ids)
+    for label, members in subject_concepts.items():
+        # The anchor `resolved_concepts` needs (one id a label); coverage reads the whole set from the requirement.
+        concepts_by_label[label] = members[0]
+        concept_source[label] = "m04"
+    unresolved = [x for x in unresolved if x not in subject_concepts and x not in redundant_subjects]
+    labels = [x for x in labels if x not in redundant_subjects]
+
     # Recorded BEFORE `drop_redundant`, which is about to delete
     # "Docker or Kubernetes" for being subsumed by its parts. It is right to
     # delete it — it resolves to nothing — but the choice it states has to
@@ -639,6 +674,7 @@ def parse_jd(
         sources=concept_source,
         disjunctions=disjunctions,
         inferred=inferred,
+        subjects=subject_concepts,
     )
 
     stage_ms["archetype"] = stage_ms.get("archetype", 0)
@@ -734,6 +770,10 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
     }
 
     confidence_by_label: dict[str, float] = {}
+    # A requirement that names a whole subject is read across the topics under it, not through one anchor id.
+    subject_members = {
+        r["text"]: list(r.get("concept_ids") or []) for r in (jd.requirements or []) if r.get("subject")
+    }
 
     for label, concept_id in jd.resolved_concepts.items():
         row = measured_map.get(concept_id)
@@ -749,6 +789,9 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
         if row is not None:
             se_effective = row.get("se_effective", row.get("se"))
         confidence = confidence_from(se_effective)
+        members = subject_members.get(label)
+        if members:
+            mastery_p, confidence = subject_mastery(members, measured_map)
         if confidence is not None:
             confidence_by_label[label] = round(confidence, 3)
         mastery_by_label[label] = mastery_p
@@ -1571,6 +1614,8 @@ def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session
     concept_source.update(extra_sources)
 
     inferred = [r["text"] for r in stored if r.get("source") == "archetype"]
+    # A whole subject keeps the topics it was expanded to when the set is re-read after an edit.
+    subjects = {r["text"]: list(r["concept_ids"]) for r in stored if r.get("subject") and r["text"] in labels}
     result = locate(
         jd.raw_text,
         labels,
@@ -1579,6 +1624,7 @@ def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session
         disjunctions=find_disjunctions(labels, jd.resolved_concepts or {}),
         inferred=[label for label in inferred if label in labels],
         necessity_overrides=overrides,
+        subjects=subjects,
     )
     requirements = [r.model_dump(mode="json") for r in result.requirements]
 

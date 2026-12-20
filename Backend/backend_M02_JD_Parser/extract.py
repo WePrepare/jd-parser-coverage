@@ -1110,6 +1110,9 @@ class Requirement(BaseModel):
     #: therefore never inform anything.
     seniority_signal: str | None = None
     concept_ids: list[str] = Field(default_factory=list)
+    #: True when the posting named a whole subject ("Operating systems") and `concept_ids` are the topics under
+    #: it, not one concept. Coverage reads such a requirement across all of them (e2e 2026-12-20, finding 37).
+    subject: bool = False
     #: False when nothing in the ontology corresponds to it — "go-getter
     #: attitude". §3.2.3: mark it and say so rather than faking a score.
     #: A concept id exists, so M04 can supply mastery, prerequisites and an
@@ -1517,6 +1520,7 @@ def locate(
     disjunctions: dict[str, list[str]] | None = None,
     inferred: list[str] | None = None,
     necessity_overrides: dict[str, str] | None = None,
+    subjects: dict[str, list[str]] | None = None,
 ) -> RequirementSet:
     """Every requirement, with the span it was written at.
 
@@ -1567,6 +1571,7 @@ def locate(
             SourceSpan(start=match.start(), end=match.end(), text=match.group(0)) if match else None
         )
         concept_id = resolved.get(label)
+        members = (subjects or {}).get(label)
         # Classified against the LINE as well as the label: a bare
         # "communication" is one word, and "excellent written and verbal
         # communication" is where the signal usually is.
@@ -1592,7 +1597,8 @@ def locate(
                         if normalise_alias(label) in suggested and span is None
                         else "jd"
                     ),
-                    concept_ids=[concept_id] if concept_id else [],
+                    concept_ids=list(members) if members else ([concept_id] if concept_id else []),
+                    subject=bool(members),
                     grounded=bool(concept_id),
                     concept_source=sources.get(label),
                 ),

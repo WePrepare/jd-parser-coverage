@@ -100,6 +100,8 @@ export interface Requirement {
    * stack grounds almost nowhere, and that is not a gap in the ontology.
    */
   grounded: boolean;
+  /** The posting named a whole subject ("Operating systems"); `concept_ids` are the topics under it. */
+  subject?: boolean;
   /**
    * A question can be put in front of the student at all.
    *
