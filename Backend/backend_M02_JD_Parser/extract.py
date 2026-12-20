@@ -484,6 +484,7 @@ _COMMON_ENGLISH = frozenset(
     guessing pace precision security functions keys memory state search sort merge
     views tables lists sets processes joins extends array arrays heap heaps
     structuring threads tuning exceptions tries pointers index indexes scheduling
+    object objects instance instances
     """.split()
 )
 
@@ -1349,6 +1350,40 @@ def _line_bounds(text: str, offset: int) -> tuple[int, int]:
     return start, len(text) if end == -1 else end
 
 
+#: A heading written mid-line: "… write unit tests. Requirements: B.Tech …".
+#:
+#: A posting pasted from a portal is often one paragraph. Read by lines, it is
+#: one line holding both "Requirements:" and "Nice to have:", so `_COULD`
+#: found "nice to have" on the line of every requirement and the whole
+#: posting became a bonus (e2e 2026-12-20, finding 34). A capitalised phrase of
+#: up to five words, at the start of the line or after a sentence ends, then a
+#: colon and a space (so "10:30" and "C++:" are not headings).
+_INLINE_HEADING = re.compile(
+    r"(?:^|(?<=[.;!?])\s+)\s*([A-Z][A-Za-z'&/()-]*(?:\s+[A-Za-z'&/()-]+){0,4}):(?=\s)"
+)
+
+
+def _segment(text: str, offset: int) -> tuple[str, str]:
+    """The part of the line that holds `offset`, and the inline heading over it.
+
+    On a line with no inline heading this is the whole line and "", which is
+    what `necessity_at` read before. The heading's own words are left out of
+    the segment, so "Nice to have:" decides as a heading, not as modal language
+    on every line after it.
+    """
+    line_start, line_end = _line_bounds(text, offset)
+    line = text[line_start:line_end]
+    at = offset - line_start
+    heading, start, end = "", 0, len(line)
+    for match in _INLINE_HEADING.finditer(line):
+        if match.end() <= at:
+            heading, start = match.group(1), match.end()
+        elif match.start(1) > at:
+            end = match.start(1)
+            break
+    return line[start:end], heading
+
+
 def _governing_heading(text: str, line_start: int) -> str:
     """The nearest heading above this line, or "" if there is none.
 
@@ -1379,14 +1414,23 @@ def necessity_at(text: str, offset: int) -> str:
     `must` would put maximum weight on every unqualified line, which is a flat
     list wearing a necessity field.
     """
-    line_start, line_end = _line_bounds(text, offset)
-    line = text[line_start:line_end]
+    line_start, _line_end = _line_bounds(text, offset)
+    segment, inline = _segment(text, offset)
 
     # The line wins: "Docker (required)" under a Bonus heading is the posting
     # correcting itself, and the more specific statement is the later one.
-    if _COULD.search(line):
+    # In a one-paragraph posting "the line" is the part after its nearest
+    # inline heading, which is what a reader takes it to be.
+    if _COULD.search(segment):
         return "could"
-    if _MUST.search(line):
+    if _MUST.search(segment):
+        return "must"
+
+    # An inline heading that names a necessity decides. One that does not
+    # ("Tools:", "Responsibilities:") leaves it to the heading above the line.
+    if _COULD_HEADING.match(inline):
+        return "could"
+    if _MUST_HEADING.match(inline):
         return "must"
 
     heading = _governing_heading(text, line_start)
@@ -1396,6 +1440,27 @@ def necessity_at(text: str, offset: int) -> str:
         return "must"
 
     return "should"
+
+
+#: Strongest first, for a requirement the posting names more than once.
+_NECESSITY_RANK = {"must": 2, "should": 1, "could": 0}
+
+
+def strongest_mention(text: str, pattern: re.Pattern[str]) -> tuple[str, re.Match[str] | None]:
+    """The mention a requirement is written most strongly at, and its necessity.
+
+    "Build services in Java" under Responsibilities is a `should`; "Java or
+    C++" under Requirements is a `must`. Reading only the first mention made
+    the company's stated requirement a `should` because the duties came first,
+    and quoted the duties as its evidence. The first of equally strong
+    mentions wins, so a posting that names a thing once reads as before.
+    """
+    best: tuple[str, re.Match[str]] | None = None
+    for match in pattern.finditer(text):
+        necessity = necessity_at(text, match.start())
+        if best is None or _NECESSITY_RANK[necessity] > _NECESSITY_RANK[best[0]]:
+            best = (necessity, match)
+    return best if best is not None else ("should", None)
 
 
 #: §6.4's multipliers, verbatim.
@@ -1496,7 +1561,7 @@ def locate(
 
     for index, label in enumerate(labels, start=1):
         pattern = requirement_pattern(label)
-        match = pattern.search(text)
+        stated, match = strongest_mention(text, pattern)
         mentions = len(pattern.findall(text)) or 1
         span = (
             SourceSpan(start=match.start(), end=match.end(), text=match.group(0)) if match else None
@@ -1516,7 +1581,7 @@ def locate(
                     span=span,
                     necessity=overrides.get(
                         " ".join(label.lower().split()),
-                        necessity_at(text, match.start()) if match else "should",
+                        stated,
                     ),
                     mentions=mentions,
                     kind=kind_of(label, measured=measured),
