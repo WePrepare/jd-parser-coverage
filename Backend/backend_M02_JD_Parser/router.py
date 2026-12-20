@@ -243,6 +243,43 @@ def subject_mastery(
     return mastery, confidence
 
 
+#: M05's tracks, and when they were read. Asked again after ten minutes, so a track or a topic M05 adds is a
+#: subject here within the hour, and a parse does not wait on M05 every time.
+_TRACKS: tuple[float, list[dict[str, Any]]] | None = None
+TRACKS_TTL_S = 600.0
+
+
+def _m05_url() -> str | None:
+    deps = dependency_registry()
+    dep = deps.get("M05")
+    if dep is None or not dep.base_url or not deps.is_available("M05"):
+        return None
+    return dep.base_url.rstrip("/")
+
+
+def get_m05_tracks() -> list[dict[str, Any]]:
+    """M05's interview tracks (`GET /v1/bank/tracks`): what a posting's whole subject is grounded in.
+
+    Empty when M05 is away; then no subject is expanded, and the label says \"no concept yet\" as before.
+    """
+    global _TRACKS
+    now = time.monotonic()
+    if _TRACKS is not None and now - _TRACKS[0] < TRACKS_TTL_S:
+        return _TRACKS[1]
+    base = _m05_url()
+    if base is None:
+        return []
+    try:
+        request = urllib.request.Request(f"{base}/v1/bank/tracks", headers=service.headers())
+        with urllib.request.urlopen(request, timeout=2.0) as response:
+            tracks = json.loads(response.read()).get("tracks") or []
+    except Exception:
+        return []
+    if tracks:
+        _TRACKS = (now, tracks)
+    return tracks
+
+
 def get_m04_concepts() -> list[dict[str, Any]]:
     data = _m04_get("/v1/concepts")
     return data.get("concepts", []) if isinstance(data, dict) else []
@@ -613,9 +650,12 @@ def parse_jd(
             unresolved.append(label)
 
     # A posting that names a whole subject ("Operating systems") asks for the topics under it. M04 has no concept
-    # that size, so it was "no concept yet" (finding 37). Grounded in the subject's concepts, as M04 serves them.
+    # that size, so it was "no concept yet" (finding 37). Grounded in the topics of the M05 track it names, read
+    # live, as M04 serves them. M05 is asked only when something is left unresolved.
     known_ids = {str(c.get("id")) for c in concepts if c.get("id")}
-    subject_concepts, redundant_subjects = expand_subjects(labels, set(concepts_by_label), known_ids)
+    subject_concepts, redundant_subjects = expand_subjects(
+        labels, set(concepts_by_label), known_ids, get_m05_tracks() if unresolved else []
+    )
     for label, members in subject_concepts.items():
         # The anchor `resolved_concepts` needs (one id a label); coverage reads the whole set from the requirement.
         concepts_by_label[label] = members[0]
@@ -663,6 +703,20 @@ def parse_jd(
                     concept_source[label] = (
                         "m04" if scanned_against == "m04" else "offline_fallback"
                     )
+            # A backfilled label that names a whole subject ("Data Structures", "DBMS") is grounded like a
+            # stated one: without a model, the archetype is where a parse gets these. A subject the posting
+            # already named is not added twice.
+            pending = [x for x in inferred if x not in concepts_by_label]
+            if pending:
+                again, dropped = expand_subjects(
+                    [*subject_concepts, *pending], set(), known_ids, get_m05_tracks()
+                )
+                for label in pending:
+                    if label in again:
+                        subject_concepts[label] = again[label]
+                        concepts_by_label[label] = again[label][0]
+                        concept_source[label] = "m04"
+                inferred = [x for x in inferred if x not in dropped]
             required = [*required, *inferred]
 
     # Located against the ORIGINAL text, and folded: "Java or Python" becomes
