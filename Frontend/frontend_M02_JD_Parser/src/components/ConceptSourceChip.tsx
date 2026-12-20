@@ -30,14 +30,14 @@ const COPY: Record<
   m04: {
     label: "ontology",
     tone: "confirmed",
-    hint: "M04 resolved this label to a concept in the skill graph. Anything downstream can test it.",
+    hint: "This is one of the topics in your skill profile, so interviews can test it.",
   },
   offline_fallback: {
     label: "guessed offline",
     tone: "reported",
     hint:
-      "M04 was unreachable, so this id comes from a five-entry table in M02. " +
-      "It has not been confirmed to exist in the ontology.",
+      "Your skill profile could not be reached, so this match comes from a short offline list. " +
+      "It is not confirmed yet.",
   },
 };
 
@@ -76,14 +76,14 @@ export function ScanSourceNote({
   if (scannedAgainst === "m04") {
     return (
       <p className="text-xs text-ink-soft">
-        Scanned against M04&rsquo;s full concept ontology.
+        Checked against every topic the platform&rsquo;s interviews cover.
       </p>
     );
   }
   return (
     <p className="text-xs text-ink-soft">
-      Scanned against M02&rsquo;s five-concept offline lexicon, because M04 was
-      unreachable.{" "}
+      Checked against a short offline list of five topics, because your skill
+      profile could not be reached.{" "}
       <strong className="font-medium text-ink">
         Requirements outside those five were not looked for at all
       </strong>{" "}

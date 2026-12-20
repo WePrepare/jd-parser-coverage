@@ -280,8 +280,8 @@ export function JdPage() {
       >
         {skillCount === 0 ? (
           <Empty title="No requirements matched">
-            Nothing in this text matched a concept we know about. With M04 down
-            the scan only looks for five concepts, so this is more likely an
+            Nothing in this text matched a topic we know about. With the skill
+            profile unreachable the scan only looks for five topics, so this is more likely an
             outage than an empty JD &mdash; check{" "}
             <Link
               to="/deps"
@@ -339,7 +339,8 @@ export function JdPage() {
               weight. A slash is the ambiguous case &mdash;
               &ldquo;Java/Python/C++&rdquo; is a choice and &ldquo;CI/CD&rdquo;
               is a name &mdash; so it splits only when the ontology recognises
-              at least two of the parts. With M04 down nothing splits, which is
+              at least two of the parts. With the skill profile unreachable
+              nothing splits, which is
               why a slashed requirement can appear here whole.
             </p>
             <p>
@@ -356,7 +357,7 @@ export function JdPage() {
             <p>
               A requirement marked <em>nothing can test this</em> is
               §3.2.1&rsquo;s third tier: &ldquo;communication&rdquo; maps to
-              constructs M12 and M17 measure, &ldquo;team player&rdquo; to a
+              what the communication coach measures, &ldquo;team player&rdquo; to a
               behavioural round, and &ldquo;go-getter attitude&rdquo; to nothing
               at all. It stays on the list because the company asked for it; it
               earns no questions because no answer to one could be scored.
@@ -365,7 +366,7 @@ export function JdPage() {
               Eligibility (CGPA cutoff, backlogs, batch, bond) IS extracted now
               and shows above. What is still missing there is the comparison
               &mdash; FR-2.15&rsquo;s &ldquo;you have 7.2, cutoff is 7.5&rdquo;
-              needs the student&rsquo;s own CGPA, which lives in M01, so the
+              needs the student&rsquo;s own CGPA, which lives in their r&eacute;sum&eacute;, so the
               banner states the bar rather than whether you clear it.
             </p>
           </div>
@@ -745,7 +746,7 @@ function ConceptPill({ requirement }: { requirement: Requirement }) {
         requirement.concept_ids[0]
           ? `${requirement.concept_ids[0]} · ${
               requirement.concept_source === "m04"
-                ? "resolved by M04"
+                ? "matched in your skill profile"
                 : "guessed offline, unconfirmed"
             }`
           : "no concept id — nothing downstream can test this"
@@ -761,17 +762,31 @@ function ConceptPill({ requirement }: { requirement: Requirement }) {
 }
 
 /**
- * The line a requirement was read from, trimmed to something quotable.
+ * The clause a requirement was read from, trimmed to something quotable.
  *
  * Widened past the matched word on both sides, because "Python" on its own
  * proves nothing — the whole question a student is checking is whether it
  * appeared in the requirements or in "no Python required".
+ *
+ * The clause, not the line: a posting pasted as one paragraph is one line,
+ * and every requirement was quoted as its first 90 characters, the
+ * posting's first sentence (e2e 2026-12-20, finding 36). It runs from the
+ * last ". ", "; " or ": " before the word to the next "." or ";" after it.
  */
 function quote(text: string, span: { start: number; end: number }): string {
-  const from = Math.max(0, text.lastIndexOf("\n", span.start) + 1);
-  const to = text.indexOf("\n", span.end);
-  const line = text.slice(from, to === -1 ? undefined : to).trim();
-  return line.length > 90 ? `${line.slice(0, 90)}…` : line;
+  const lineFrom = Math.max(0, text.lastIndexOf("\n", span.start) + 1);
+  const lineEnd = text.indexOf("\n", span.end);
+  const lineTo = lineEnd === -1 ? text.length : lineEnd;
+  const before = text.slice(lineFrom, span.start);
+  const cut = Math.max(before.lastIndexOf(". "), before.lastIndexOf("; "), before.lastIndexOf(": "));
+  let from = cut >= 0 ? lineFrom + cut + 2 : lineFrom;
+  const after = text.slice(span.end, lineTo).search(/[.;](\s|$)/);
+  let to = after >= 0 ? span.end + after + 1 : lineTo;
+  if (span.start - from > 60) from = text.lastIndexOf(" ", span.start - 50) + 1 || span.start;
+  if (to - span.end > 60) to = Math.max(span.end, text.indexOf(" ", span.end + 50));
+  const lead = from > lineFrom && cut < 0 ? "…" : "";
+  const tail = to < lineTo && !/[.;]$/.test(text.slice(from, to)) ? "…" : "";
+  return lead + text.slice(from, to).trim() + tail;
 }
 
 /**

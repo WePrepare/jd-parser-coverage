@@ -96,7 +96,7 @@ function CoverageRow({
           <span className="text-xs text-ink-faint">no score on record</span>
           <Pill
             tone="neutral"
-            title="This requirement is outside M04's concept graph, so there is no mastery score for it and no adaptive difficulty. A question about it is still generated from the posting itself."
+            title="This requirement is not one of the platform's interview topics yet, so there is no score on record for it. A question about it is still written from the posting itself."
           >
             outside the graph
           </Pill>
@@ -137,7 +137,7 @@ function CoverageRow({
         {shaky && (
           <span
             className="provenance"
-            title="M04 holds a number for this, but its own uncertainty is high — an old measurement, or a single question. §6.5 discounts a gap by how sure we are of it."
+            title="There is a score for this, but it rests on little: an old measurement, or a single question. A gap we are unsure of counts for less."
           >
             thin evidence
           </span>
@@ -246,7 +246,7 @@ export function CoveragePanel({ coverage }: { coverage: Coverage }) {
         label="Where you stand"
         meta={
           coverage.measured_against
-            ? `measured against ${coverage.measured_against}`
+            ? "measured against your skill profile"
             : "not measured"
         }
       >
