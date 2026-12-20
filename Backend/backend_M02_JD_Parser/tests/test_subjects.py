@@ -1,72 +1,132 @@
-"""A posting that names a whole subject (e2e 2026-12-20, finding 37).
+"""A posting that names a whole subject is grounded in the topics of M05's track (e2e 2026-12-20, row 37).
 
-"Operating systems", "computer networks", "DBMS" and "data structures and algorithms" are the platform's own interview
-tracks, but M04's ontology holds the topics under them, not a concept that size. The requirement is grounded in those
-topics instead of reading "no concept yet".
+The tracks below have the shape `GET /v1/bank/tracks` serves. Nothing in M02 lists a subject's topics or names:
+both come from M05, so these tests build their own tracks rather than read a table.
 """
 
 from __future__ import annotations
 
-from backend_M02_JD_Parser import extract
+from backend_M02_JD_Parser import extract, router
 from backend_M02_JD_Parser.router import subject_mastery
-from backend_M02_JD_Parser.subjects import SUBJECT_CONCEPTS, expand_subjects, subject_of
-
-ALL_IDS = {c for members in SUBJECT_CONCEPTS.values() for c in members}
+from backend_M02_JD_Parser.subjects import Subjects, expand_subjects, names_of
 
 
-def test_the_four_subjects_are_recognised_by_the_names_postings_use():
-    assert subject_of("Operating systems") == "os"
-    assert subject_of("operating system") == "os"
-    assert subject_of("DBMS") == "dbms"
-    assert subject_of("Computer Networks") == "cn"
-    assert subject_of("Data Structures & Algorithms") == "dsa"
-    assert subject_of("DSA") == "dsa"
+def _ids(prefix: str, n: int) -> list[str]:
+    return [f"concept:{prefix}_{i}" for i in range(n)]
+
+
+TRACKS = [
+    {
+        "round_type": "os_verbal",
+        "title": "Operating systems",
+        "aliases": [],
+        "concept_ids": _ids("os", 12),
+    },
+    {
+        "round_type": "dbms_verbal",
+        "title": "Databases (DBMS and SQL)",
+        "aliases": ["database management systems"],
+        "concept_ids": _ids("db", 12),
+    },
+    {
+        "round_type": "cn_verbal",
+        "title": "Computer networks",
+        "aliases": ["computer networking", "networking"],
+        "concept_ids": _ids("cn", 13),
+    },
+    {
+        "round_type": "dsa_verbal",
+        "title": "Data structures and algorithms",
+        "concept_ids": _ids("dsa", 55),
+    },
+    {"round_type": "ml_verbal", "title": "Machine learning", "concept_ids": _ids("ml", 9)},
+]
+ALL_IDS = {c for t in TRACKS for c in t["concept_ids"]}
+SUBJECTS = Subjects(TRACKS)
+
+
+def test_a_subject_is_recognised_by_the_names_postings_use():
+    assert SUBJECTS.of("Operating systems") == "os_verbal"
+    assert SUBJECTS.of("operating system") == "os_verbal"
+    assert SUBJECTS.of("OS") == "os_verbal"
+    assert SUBJECTS.of("OS concepts") == "os_verbal"
+    assert SUBJECTS.of("DBMS") == "dbms_verbal"
+    assert SUBJECTS.of("Databases") == "dbms_verbal"
+    assert SUBJECTS.of("Database Management Systems") == "dbms_verbal"
+    assert SUBJECTS.of("Computer Networks") == "cn_verbal"
+    assert SUBJECTS.of("networking") == "cn_verbal"
+    assert SUBJECTS.of("Data Structures & Algorithms") == "dsa_verbal"
+    assert SUBJECTS.of("DSA") == "dsa_verbal"
+    assert SUBJECTS.of("algorithms") == "dsa_verbal"
+
+
+def test_the_names_come_from_the_track_itself():
+    names = names_of({"round_type": "dbms_verbal", "title": "Databases (DBMS and SQL)"})
+    assert {"database", "dbm", "sql"} <= names
+    assert "os" in names_of({"round_type": "os_verbal", "title": "Operating systems"})
+    # A track M05 adds tomorrow is a subject here the same day.
+    new = Subjects(
+        [{"round_type": "rust_verbal", "title": "Rust", "concept_ids": ["concept:a", "concept:b"]}]
+    )
+    assert new.of("Rust") == "rust_verbal"
 
 
 def test_a_topic_inside_a_subject_is_not_the_subject():
-    assert subject_of("Deadlocks") is None
-    assert subject_of("operating systems internals") is None
-    assert subject_of("Python") is None
+    assert SUBJECTS.of("Deadlocks") is None
+    assert SUBJECTS.of("operating systems internals") is None
+    assert SUBJECTS.of("Python") is None
 
 
-def test_no_concept_is_in_two_subjects():
-    seen: set[str] = set()
-    for members in SUBJECT_CONCEPTS.values():
-        assert not seen & set(members)
-        seen |= set(members)
+def test_a_name_two_tracks_share_names_neither():
+    both = Subjects(
+        [
+            {
+                "round_type": "a_verbal",
+                "title": "Systems (SQL)",
+                "concept_ids": ["concept:x", "concept:y"],
+            },
+            {
+                "round_type": "b_verbal",
+                "title": "Data (SQL)",
+                "concept_ids": ["concept:z", "concept:w"],
+            },
+        ]
+    )
+    assert both.of("SQL") is None
 
 
 def test_a_subject_expands_to_the_topics_m04_serves():
-    expanded, redundant = expand_subjects(["Operating systems"], taken=set(), known_ids=ALL_IDS)
-    assert expanded["Operating systems"] == list(SUBJECT_CONCEPTS["os"])
+    expanded, redundant = expand_subjects(["Operating systems"], set(), ALL_IDS, TRACKS)
+    assert expanded["Operating systems"] == _ids("os", 12)
     assert redundant == []
 
 
 def test_a_topic_the_ontology_no_longer_has_is_dropped_not_invented():
-    gone = SUBJECT_CONCEPTS["os"][0]
-    expanded, _ = expand_subjects(["Operating systems"], taken=set(), known_ids=ALL_IDS - {gone})
+    gone = _ids("os", 12)[0]
+    expanded, _ = expand_subjects(["Operating systems"], set(), ALL_IDS - {gone}, TRACKS)
     assert gone not in expanded["Operating systems"]
 
 
-def test_nothing_is_guessed_when_m04_is_unreachable():
-    assert expand_subjects(["Operating systems", "DBMS"], taken=set(), known_ids=set()) == ({}, [])
+def test_nothing_is_guessed_when_m04_or_m05_is_unreachable():
+    assert expand_subjects(["Operating systems", "DBMS"], set(), set(), TRACKS) == ({}, [])
+    assert expand_subjects(["Operating systems", "DBMS"], set(), ALL_IDS, []) == ({}, [])
 
 
 def test_a_label_that_already_resolved_is_left_alone():
-    expanded, _ = expand_subjects(["DBMS"], taken={"DBMS"}, known_ids=ALL_IDS)
+    expanded, _ = expand_subjects(["DBMS"], {"DBMS"}, ALL_IDS, TRACKS)
     assert expanded == {}
 
 
 def test_a_subject_named_twice_is_expanded_once():
     labels = ["Data structures and algorithms", "Data structures", "algorithms"]
-    expanded, redundant = expand_subjects(labels, taken=set(), known_ids=ALL_IDS)
+    expanded, redundant = expand_subjects(labels, set(), ALL_IDS, TRACKS)
     assert list(expanded) == ["Data structures and algorithms"]
     assert redundant == ["Data structures", "algorithms"]
 
 
 def test_the_requirement_is_grounded_in_the_topics():
     text = "Requirements: operating systems, Python."
-    members = list(SUBJECT_CONCEPTS["os"])
+    members = _ids("os", 12)
     found = extract.locate(
         text,
         ["operating systems", "Python"],
@@ -78,6 +138,37 @@ def test_the_requirement_is_grounded_in_the_topics():
     assert os_req.subject and os_req.grounded and os_req.concept_ids == members
     python = next(r for r in found.requirements if r.text == "Python")
     assert not python.subject and python.concept_ids == []
+
+
+def test_the_tracks_are_asked_of_m05_once_and_kept_for_a_while(monkeypatch):
+    calls = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return b'{"tracks": [{"round_type": "os_verbal", "title": "Operating systems"}]}'
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        return Answer()
+
+    monkeypatch.setattr(router, "_TRACKS", None)
+    monkeypatch.setattr(router, "_m05_url", lambda: "http://m05.test")
+    monkeypatch.setattr(router.urllib.request, "urlopen", fake_urlopen)
+    assert router.get_m05_tracks()[0]["round_type"] == "os_verbal"
+    router.get_m05_tracks()
+    assert calls == ["http://m05.test/v1/bank/tracks"]
+
+
+def test_with_m05_away_there_are_no_tracks(monkeypatch):
+    monkeypatch.setattr(router, "_TRACKS", None)
+    monkeypatch.setattr(router, "_m05_url", lambda: None)
+    assert router.get_m05_tracks() == []
 
 
 def test_a_subject_is_read_across_its_measured_topics():
@@ -95,3 +186,29 @@ def test_a_subject_is_read_across_its_measured_topics():
 
 def test_a_subject_with_nothing_measured_is_not_measured():
     assert subject_mastery(["a", "b"], {}) == (None, None)
+
+
+def test_a_posting_s_subject_is_grounded_through_the_parse_route(client, m04, monkeypatch):
+    os_ids, db_ids = _ids("os", 4), _ids("db", 4)
+    concepts = [{"id": c, "name": c, "aliases": []} for c in os_ids + db_ids]
+    m04.up(concepts=concepts, resolved={})
+    tracks = [
+        {"round_type": "os_verbal", "title": "Operating systems", "concept_ids": os_ids},
+        {"round_type": "dbms_verbal", "title": "Databases (DBMS and SQL)", "concept_ids": db_ids},
+    ]
+    monkeypatch.setattr(router, "get_m05_tracks", lambda: tracks)
+    body = client.post(
+        "/v1/jds/parse",
+        json={
+            "company_name": "Acme",
+            "role_title": "Software Engineer",
+            "raw_text": "Requirements:\n- Operating systems\n- DBMS\n- Kubernetes\n",
+        },
+    ).json()
+    by_text = {r["text"]: r for r in body["requirements"]}
+    assert (
+        by_text["Operating systems"]["subject"]
+        and by_text["Operating systems"]["concept_ids"] == os_ids
+    )
+    assert by_text["DBMS"]["subject"] and by_text["DBMS"]["concept_ids"] == db_ids
+    assert "Operating systems" not in body["unresolved_skills"]

@@ -51,6 +51,16 @@
       "base_url": "http://127.0.0.1:8115",
       "health_path": "/health",
       "required": false
+    },
+    {
+      "module": "M05",
+      "name": "Question Intelligence",
+      "repo": "https://github.com/WePrepare/Question_Intelligence",
+      "reason": "the interview tracks, so a requirement naming a whole subject (\"Operating systems\", \"DBMS\") is grounded in the topics under it",
+      "on_missing": "Whole subjects in a posting - needs M05 Question Intelligence. We still read every requirement; one that names a whole subject, like \"Operating systems\", just shows no topics until it is back.",
+      "base_url": "http://127.0.0.1:8105",
+      "health_path": "/health",
+      "required": false
     }
   ],
   "_comment_planned": [
