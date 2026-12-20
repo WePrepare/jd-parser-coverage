@@ -739,6 +739,14 @@ function ChoiceRow({
 
 /** Where a requirement's concept id came from, or that it has none. */
 function ConceptPill({ requirement }: { requirement: Requirement }) {
+  if (requirement.subject) {
+    const topics = requirement.concept_ids.length;
+    return (
+      <Pill tone="confirmed" title={`A whole subject: it is read across its ${topics} topics in your skill profile`}>
+        {`whole subject, ${topics} topics`}
+      </Pill>
+    );
+  }
   return (
     <Pill
       tone={requirement.concept_source === "m04" ? "confirmed" : "reported"}
