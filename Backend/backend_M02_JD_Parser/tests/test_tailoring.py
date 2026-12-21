@@ -258,6 +258,26 @@ def test_the_postings_spelling_replaces_the_resumes_without_changing_the_claim()
         "Built the matching service with FastAPI and PostgreSQL, shipped in Docker containers."
     )
     assert "Postgres" in use.reason.why
+    assert use.reason.type_label == "Keyword optimisation"
+
+
+def test_a_narrower_skill_is_kept_and_the_postings_word_named_beside_it():
+    """M04 counts FastAPI as REST API work; it is not another way to write it.
+
+    "Replace PostgreSQL with DBMS" threw the specific skill away for the vaguer
+    word (21 Dec live run, row 53).
+    """
+    rest = {**_req("R-9", "REST APIs"), "concept_ids": ["c-rest"]}
+    report = _analyse(
+        requirements=[*REQUIREMENTS, rest],
+        resume=TailorResume(resolved_concepts={"FastAPI": "c-rest"}, canonical_skills={}),
+    )
+    use = _suggestion(report, "use_jd_term", "REST APIs")
+    assert use.after == (
+        "Built the matching service with FastAPI (REST APIs) and Postgres, shipped in Docker "
+        "containers."
+    )
+    assert "Replace" not in use.reason.what
 
 
 def test_a_missing_requirement_is_a_question_never_an_insertion():

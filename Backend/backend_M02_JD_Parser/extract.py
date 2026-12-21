@@ -372,6 +372,33 @@ _HEADING_WORDS = re.compile(
 _INLINE_ONLY = frozenset({"jd", "job description", "job role"})
 
 
+#: Every word any heading is written with: "skills", "required", "key", ...
+_HEADING_VOCAB = frozenset(w for h in _HEADINGS for w in h.split())
+_LABEL = re.compile(r"^\s*(?:[-*•·]\s*)?(?P<label>[A-Za-z][A-Za-z ]{0,40}?)\s*:\s*(?P<rest>.*)$")
+
+
+def _label_heading(line: str) -> tuple[str, str] | None:
+    """A heading written in an order the list does not hold.
+
+    "Skills required: Java, SQL" is "Required skills" turned round, and it read
+    as prose: the walk posting's whole skills line was lost, so the student was
+    shown no requirements at all (21 Dec live run, row 53). Writing each word
+    order into `_HEADINGS` is a list that is always one posting behind; this
+    reads the label from the list's own words instead. Two or three words,
+    every one of them a heading word, and one of them a heading by itself, so
+    "Selection process:" and "Technical interview:" stay prose.
+    """
+    match = _LABEL.match(line)
+    if not match:
+        return None
+    words = match.group("label").lower().split()
+    if not 2 <= len(words) <= 3 or not all(w in _HEADING_VOCAB for w in words):
+        return None
+    if not any(w in _HEADINGS for w in words):
+        return None
+    return " ".join(words), match.group("rest").strip()
+
+
 def _looks_like_a_heading(line: str) -> bool:
     stripped = line.strip().rstrip(":")
     if not stripped or stripped.endswith((".", "!", "?")):
@@ -546,7 +573,30 @@ def _split_conjunctions(label: str) -> list[str]:
     # and was dropped for it; the four words are a run-up to one, and peeling
     # the run-up first is the difference between extracting Java and losing it.
     cleaned = [_clean(part) for part in parts]
-    return [part for part in cleaned if part and len(part.split()) <= 3]
+    return [named for part in cleaned if part and (named := _named_tail(part))]
+
+
+#: "problem solving in Java": a run-up, then the thing it is about.
+_TAIL_NAME = re.compile(r"\b(?:in|with|using)\s+(?P<name>\S+(?:\s+\S+){0,2})$", re.IGNORECASE)
+
+
+def _named_tail(part: str) -> str | None:
+    """A part short enough to be a label, or the NAME a longer one ends on.
+
+    "strong problem solving in Java or C++" split to "problem solving in Java"
+    and "C++", and the first, at four words, was dropped with Java in it: the
+    walk posting asked for Java and the student was never told (21 Dec live
+    run, row 53). The run-up is about the student's relationship to the thing,
+    as `_LEADING_NOISE` says of "skills in"; the thing is what follows the
+    preposition. Only a capitalised name is kept, so "thrives in ambiguity"
+    gives nothing.
+    """
+    if len(part.split()) <= 3:
+        return part
+    tail = _TAIL_NAME.search(part)
+    if tail and any(ch.isupper() for ch in tail.group("name")):
+        return tail.group("name")
+    return None
 
 
 #: A line that opens with a list glyph. §3.2.2 of M01's spec calls bullet
@@ -684,7 +734,8 @@ def _list_lines(text: str) -> list[str]:
             continue
 
         heading = _HEADING_RE.match(line)
-        if heading is None and _looks_like_a_heading(line):
+        labelled = None if heading else _label_heading(line)
+        if heading is None and labelled is None and _looks_like_a_heading(line):
             # A compound heading — "Technologies & Skills" — opens a list the
             # same way a bare "Skills" does. No remainder to split off, because
             # a compound heading names the section rather than introducing an
@@ -694,19 +745,24 @@ def _list_lines(text: str) -> list[str]:
             in_actions = False
             started = False
             continue
-        if heading:
+        if heading or labelled:
             # Closes the action block as surely as a compound heading does.
             # Without this, "Requirements:" after a "What you will do" table
             # left `in_actions` set and the verb strip ran on the requirements
             # underneath it — "Strong DBMS fundamentals" lost its "Strong".
             flush()
             in_actions = False
-            remainder = (heading.group(2) or "").strip()
+            name, remainder = (
+                (heading.group(1), (heading.group(2) or "").strip()) if heading else labelled
+            )
+            if remainder and _ELIGIBILITY.search(remainder):
+                remainder = _without_branches(remainder)
+            remainder = _without_inline_labels(remainder)
             if remainder:
                 # "Required: Python, SQL" - the list is on the heading line.
                 out.append(remainder)
                 in_list = False
-            elif heading.group(1).strip().lower() in _INLINE_ONLY:
+            elif name.strip().lower() in _INLINE_ONLY:
                 # "Job description" over a responsibilities table. Named, and
                 # deliberately not opened. See `_INLINE_ONLY`.
                 in_list = False
@@ -752,7 +808,10 @@ def _list_lines(text: str) -> list[str]:
             continue
 
         # No heading above it, and it still enumerates. See `_reads_as_a_list`.
-        if _reads_as_a_list(line):
+        # But not the eligibility line: "B.Tech CSE / CSE (AI) / ECE, 2027
+        # batch. Minimum 7.0 CGPA" enumerates branches, and its "AI" became a
+        # skill the student was told was missing (21 Dec live run, row 53).
+        if _reads_as_a_list(line) and not _ELIGIBILITY.search(line):
             out.append(line)
 
     flush()
@@ -789,7 +848,7 @@ def _fragments(line: str) -> list[str]:
     out: list[str] = []
     for piece in _DELIMITERS.split(masked):
         inner = [g.replace(_MASK, ",") for g in _PAREN_GROUP.findall(piece)]
-        head = re.sub(r"\s+([:;,.])", r"", " ".join(_PAREN_GROUP.sub(" ", piece).replace(_MASK, ",").split()))
+        head = re.sub(r"\s+([:;,.])", r"\1", " ".join(_PAREN_GROUP.sub(" ", piece).replace(_MASK, ",").split()))
         if head:
             out.append(head)
         for group in inner:
@@ -1859,7 +1918,9 @@ _BRANCH_CODES = "|".join(
 _BRANCH_CONTEXT = re.compile(
     r"(?:branch(?:es)?|discipline|stream|circuit|eligibility|eligible|"
     r"only\s+for|open\s+to|qualification)"
-    r"\s*[:\-]?\s*(?P<list>[A-Za-z&,/ .]{2,120})"
+    # Brackets too: "CSE / CSE (AI) / ECE" stopped at the first "(" and lost
+    # two of the three branches (21 Dec live run, row 54).
+    r"\s*[:\-]?\s*(?P<list>[A-Za-z&,/ .()]{2,120})"
     # "CSE, IT or ECE": the last code after "or"/"and" too (2026-11-22); it
     # used to stop at "IT" and tell an ECE student they were not eligible.
     r"|(?P<list2>(?:" + _BRANCH_CODES + r")(?:(?:\s*[/,]\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)(?:"
@@ -1891,7 +1952,9 @@ _HISTORY_BACKLOGS = re.compile(
     r"(?:no|zero|nil)\s+(?:backlog|arrear)s?\s+(?:in\s+)?"
     r"(?:the\s+)?(?:entire\s+|whole\s+)?(?:academic\s+)?(?:career|history|history\s+of\s+study)"
     r"|no\s+history\s+of\s+(?:backlog|arrear)s?"
-    r"|(?:no|zero|nil)\s+(?:standing|past|historical)\s+(?:backlog|arrear)s?",
+    # Not "standing": a standing arrear is one not yet cleared, the ACTIVE bar.
+    # Read as history it invented "no backlogs ever" (21 Dec live run, row 54).
+    r"|(?:no|zero|nil)\s+(?:past|historical)\s+(?:backlog|arrear)s?",
     re.IGNORECASE,
 )
 
@@ -1907,11 +1970,67 @@ def _read_branches(text: str) -> list[str]:
     for match in _BRANCH_CONTEXT.finditer(text):
         raw = match.group("list") or match.group("list2") or ""
         for token in re.split(r"[,/&]|\band\b|\bor\b", raw):
-            key = " ".join(token.lower().split()).strip(". ")
-            code = _BRANCHES.get(key)
+            code = _branch_code(token)
             if code and code not in found:
                 found.append(code)
     return found
+
+
+_DEGREE_PREFIX = re.compile(r"^(?:b\.?\s?tech|b\.?\s?e|m\.?\s?tech|be|me)\b\.?\s*", re.IGNORECASE)
+_SPECIALISED = re.compile(r"^(?P<base>[^()]+?)\s*\((?P<inner>[^()]+)\)$")
+
+
+def _branch_code(token: str) -> str | None:
+    """One listed branch as a code: "B.Tech CSE" is CSE, "CSE (AI)" is the
+    specialisation's own code when it names a branch (AIML), else the base's."""
+    key = " ".join(token.lower().split()).strip(". ")
+    key = _DEGREE_PREFIX.sub("", key).strip()
+    special = _SPECIALISED.match(key)
+    if special:
+        inner = _BRANCHES.get(special.group("inner").strip())
+        return inner or _BRANCHES.get(special.group("base").strip())
+    return _BRANCHES.get(key)
+
+
+def _without_inline_labels(line: str) -> str:
+    """A heading's line with the LATER headings on it taken out.
+
+    "Skills required: SQL and DBMS. Good to have: web development" holds two
+    lists on one line, and the second label stayed in its first item: the
+    student read a requirement called "to have: web development" (21 Dec live
+    run, row 53). Necessity already reads each inline heading where it stands
+    (`_segment`), so the label only needs to leave the item. A label is taken
+    out only when every word of it is a heading word, so "Java: 2 years" keeps
+    its Java.
+    """
+
+    def drop(match: re.Match[str]) -> str:
+        words = match.group(1).lower().split()
+        return " " if all(w in _HEADING_VOCAB for w in words) else match.group(0)
+
+    return _INLINE_HEADING.sub(drop, line)
+
+
+def _without_branches(line: str) -> str:
+    """An eligibility line with its branch names taken out.
+
+    "B.Tech CSE / CSE (AI) / ECE, 2027 batch" lists BRANCHES, and its "AI"
+    became a skill the student was told was missing (21 Dec live run, row 53).
+    The branch table is the eligibility parser's own, so whatever it reads as
+    a branch is not read again as a skill.
+    """
+    # Only the branch parts go; every other part keeps the separator it was
+    # written with, so "B.E/B.Tech only" stays one degree phrase.
+    pieces = re.split(r"(\s*[,/;]\s*)", line)
+    out: list[str] = []
+    for index in range(0, len(pieces), 2):
+        part = pieces[index]
+        if part and _branch_code(part) is not None:
+            continue
+        if out and index:
+            out.append(pieces[index - 1])
+        out.append(part)
+    return "".join(out).strip(" ,/;")
 
 
 def _read_location(text: str) -> list[str]:

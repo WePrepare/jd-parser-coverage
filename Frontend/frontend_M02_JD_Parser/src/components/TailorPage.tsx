@@ -510,6 +510,12 @@ export function TailorPage() {
 
   return (
     <div className="lg:-mx-4 xl:-mx-10">
+      {/* The tabs first, where the other two tabs of this job put them: below
+          the title here, the row jumped and the title seemed to vanish when a
+          student switched tabs (21 Dec live run, #55). */}
+      <div className="mb-4">
+        <JdTabs jdId={jdId} active="tailor" />
+      </div>
       <header className="mb-3">
         <Link to="/jd" className="text-xs font-medium text-ink-soft hover:text-ink">
           ← Your job descriptions
@@ -578,9 +584,6 @@ export function TailorPage() {
               <PhotoToggle copy={copyData} />
             </div>
           )}
-        </div>
-        <div className="mt-3">
-          <JdTabs jdId={jdId} active="tailor" />
         </div>
       </header>
 
