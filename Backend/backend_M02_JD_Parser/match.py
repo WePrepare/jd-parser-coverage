@@ -266,6 +266,19 @@ def _branch_of(degree: str | None) -> str | None:
     return None
 
 
+def _branches_of(degree: str | None) -> list[str]:
+    """The degree's branch, and its specialisation's when it names one:
+    "Computer Science and Engineering (Artificial Intelligence)" is CSE and
+    AIML, so a posting open to "CSE (AI)" is open to this student (21 Dec live
+    run, row 54)."""
+    codes = [code] if (code := _branch_of(degree)) else []
+    for inner in re.findall(r"\(([^()]+)\)", degree or ""):
+        special = _branch_of(inner)
+        if special and special not in codes:
+            codes.append(special)
+    return codes
+
+
 def _branch_verdict(criteria: EligibilityCriteria, branches: list[str]) -> Verdict | None:
     """Whether the student's branch is on the posting's list.
 
@@ -386,9 +399,9 @@ def build_match(
     if batch:
         verdicts.append(batch)
 
-    branches = [
-        code for entry in education if (code := _branch_of(entry.get("degree"))) is not None
-    ]
+    branches = list(
+        dict.fromkeys(code for entry in education for code in _branches_of(entry.get("degree")))
+    )
     branch = _branch_verdict(criteria, branches)
     if branch:
         verdicts.append(branch)

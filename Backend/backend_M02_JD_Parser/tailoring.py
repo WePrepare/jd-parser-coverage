@@ -498,6 +498,20 @@ def _hits_for(
     return hits
 
 
+def _spellings(text: str, resume: TailorResume) -> set[str]:
+    """The resume's words that M01's alias table says ARE this requirement.
+
+    The concept ids `_aliases` also reads say less: that a word is evidence
+    of the requirement, not that it is another way to write it.
+    """
+    target = {_norm(form) for form in forms(text)}
+    return {
+        _norm(surface)
+        for surface, canonical in (resume.canonical_skills or {}).items()
+        if _norm(canonical) in target
+    }
+
+
 def _aliases(requirement: dict, resume: TailorResume) -> list[str]:
     """The resume's own words for this requirement, when it says it differently.
 
@@ -913,7 +927,7 @@ def _suggest(
                             "where screening looks first. Nothing new is claimed."
                         ),
                         type="keyword",
-                        type_label="TailorKeyword optimisation",
+                        type_label="Keyword optimisation",
                     ),
                 )
             )
@@ -922,7 +936,17 @@ def _suggest(
         if alias and not named:
             hit = next((h for h in alias if h.section in _WORK), alias[0])
             block = by_id[hit.block_id]
-            after = block.text[: hit.start] + row.text + block.text[hit.end :]
+            # Only a SPELLING is swapped. M01's alias table says "Postgres" is
+            # PostgreSQL; M04's concept ids only say PostgreSQL is evidence of
+            # DBMS, and replacing it threw the specific skill away for the
+            # vaguer word (21 Dec live run, row 53). Then the student's word
+            # stays and the posting's is named beside it.
+            same_word = _norm(hit.term) in _spellings(row.text, payload.resume)
+            after = (
+                block.text[: hit.start] + row.text + block.text[hit.end :]
+                if same_word
+                else block.text[: hit.end] + f" ({row.text})" + block.text[hit.end :]
+            )
             out.append(
                 TailorSuggestion(
                     key=_key("use_jd_term", row.text, block.id, hit.term),
@@ -930,7 +954,11 @@ def _suggest(
                     category="keywords",
                     priority=base(row, 0.85),
                     impact=_impact(base(row, 0.85)),
-                    title=f"Write “{row.text}” the way the posting does",
+                    title=(
+                        f"Write “{row.text}” the way the posting does"
+                        if same_word
+                        else f"Name “{row.text}” next to “{hit.term}”"
+                    ),
                     requirement_id=row.id,
                     requirement=row.text,
                     jd_line=row.jd_line,
@@ -940,12 +968,21 @@ def _suggest(
                     after=after,
                     evidence=[block.id],
                     reason=TailorReason(
-                        what=f"Replace “{hit.term}” with “{row.text}” in this line.",
+                        what=(
+                            f"Replace “{hit.term}” with “{row.text}” in this line."
+                            if same_word
+                            else f"Write “{hit.term} ({row.text})” in this line."
+                        ),
                         why=(
                             f"The posting writes “{row.text}”; your resume writes “{hit.term}”. "
                             "They are the same thing (your resume's own reading maps both to one "
                             "skill), but a keyword screen matches the posting's spelling, not the "
                             "meaning."
+                            if same_word
+                            else f"The posting asks for {row.text}; your resume shows it through "
+                            f"“{hit.term}”, which your resume's own reading counts as "
+                            f"{row.text}. A keyword screen looks for the posting's word, and "
+                            f"“{hit.term}” is the more specific claim, so it stays."
                         ),
                         addresses=_addresses(row),
                         improves=(
@@ -953,7 +990,7 @@ def _suggest(
                             "match, without changing what the line claims."
                         ),
                         type="keyword",
-                        type_label="TailorKeyword optimisation",
+                        type_label="Keyword optimisation",
                     ),
                 )
             )
