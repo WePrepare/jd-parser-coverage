@@ -5,10 +5,13 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from ai_core import capacity
 from ai_core.modules_meta import ModuleStatus, module_status
 from ai_core.signed_identity import install_from_env
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import event
+from sqlalchemy.engine import make_url
 from sqlmodel import SQLModel, create_engine
 
 from backend_M02_JD_Parser.router import router
@@ -26,10 +29,22 @@ log = logging.getLogger("uvicorn.error")
 #: database there and every JD a student had saved seemed gone.
 BACKEND = Path(__file__).resolve().parents[1]
 DATABASE_URL = os.getenv("M02_DATABASE_URL", f"sqlite:///{(BACKEND / 'dev_m02.db').as_posix()}")
+SQLITE = DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+    connect_args={"check_same_thread": False} if SQLITE else {},
+    # A SQLite file: nobody waits for a connection (`ai_core.capacity` says why).
+    **(capacity.sqlite_pool() if SQLITE and make_url(DATABASE_URL).database else {}),
 )
+if SQLITE:
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(dbapi, _record) -> None:  # noqa: ANN001
+        """As every other module: readers don't stop a writer, and a second writer waits."""
+        cursor = dbapi.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.close()
 MIGRATIONS = Path(__file__).with_name("migrations")
 
 
@@ -67,6 +82,8 @@ async def lifespan(_app: FastAPI):
     # a caller; X-Role and X-Candidate-Id no longer do (FINDINGS B2). A deployment sets
     # AI_REQUIRE_SIGNED_IDENTITY=1 so a missing secret stops the boot, here, loudly.
     install_from_env()
+    # Requests here wait for a model. They wait in threads, so there must be enough of them.
+    capacity.install()
     migrate()
     log.info("M02 database at the newest migration.")
     yield
