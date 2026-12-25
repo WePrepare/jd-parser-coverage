@@ -89,13 +89,13 @@ class RequirementEdit(SQLModel, table=True):
 
     #: For `remove` and `necessity`, the requirement's LABEL rather than its id.
     #:
-    #: Ids are positional — `R-3` is the third requirement in document order —
-    #: so they move when the set changes. An edit keyed by id would silently
-    #: retarget the moment another edit shifted the numbering, which is exactly
-    #: when a student is making several.
+    #: The label is what the student saw and corrected, and an added one has no
+    #: id until it is added. (`router._keep_ids` keeps the ids still across
+    #: edits, for the plan and the ledger, which do name requirements by id.)
     target: str
 
-    #: For `necessity`: the new value. Unused by the other two.
+    #: For `necessity`: the new value. For `add`: the M04 concept the label names,
+    #: looked up when it was added; empty when M04 knows none. Unused by `remove`.
     value: str = ""
 
     created_at: datetime = Field(default_factory=_utcnow)
