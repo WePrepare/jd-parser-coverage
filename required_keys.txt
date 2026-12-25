@@ -39,3 +39,17 @@ deterministic pass cannot read. Measured on the golden corpus:
 The model never replaces the lexicon and never adds a requirement the document
 does not contain — every proposal must verbatim-resolve to a span or it is
 dropped. See `propose.py`.
+
+-------------------------------------------------------------------------------
+  STUDENTS' OWN KEYS (2026-12-26)
+-------------------------------------------------------------------------------
+
+  STUDENT_KEYS      Whose Groq key pays for reading a student's job description.
+                      prefer    the student's, if they saved one in Settings,
+                                else the platform's (default)
+                      required  only the student's. Without one, the rules
+                                still read it and no model is asked.
+                      off       always the platform's
+                    Set the same value in every module.
+
+                    The key comes from M04, so M04_BASE_URL must reach it.
