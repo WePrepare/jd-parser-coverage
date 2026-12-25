@@ -52,7 +52,7 @@ from backend_M02_JD_Parser.company import (
     same_archetype,
 )
 from backend_M02_JD_Parser.documents import UnreadableDocument, to_text
-from backend_M02_JD_Parser.edits import ACTIONS, NECESSITY, RequirementEdit, effective
+from backend_M02_JD_Parser.edits import ACTIONS, ADD, NECESSITY, RequirementEdit, effective
 from backend_M02_JD_Parser.language import dominant_script
 from backend_M02_JD_Parser.ledger import (
     ANSWERED,
@@ -813,7 +813,22 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
 
     # Requirements we could not map to a concept are reported, never scored.
     # Spec EC-2.8: state it as "we cannot test this here".
-    unmeasurable = list(jd.unresolved_skills)
+    #
+    # Read from THIS student's list, not the shared parse: a requirement they
+    # said is not in the posting is not a gap, and one they added is.
+    requirements, groups, _ = _effective_set(jd, candidate_id, session)
+    present = {r["text"] for r in requirements}
+    removed = {r["text"] for r in jd.requirements or []} - present
+    resolved = {k: v for k, v in (jd.resolved_concepts or {}).items() if k not in removed}
+    for r in requirements:
+        if r.get("source") == "user" and r.get("concept_ids"):
+            resolved.setdefault(r["text"], r["concept_ids"][0])
+    unmeasurable = [label for label in jd.unresolved_skills or [] if label not in removed]
+    unmeasurable += [
+        r["text"]
+        for r in requirements
+        if r.get("source") == "user" and r["text"] not in resolved and r["text"] not in unmeasurable
+    ]
     for label in unmeasurable:
         states[label] = "unmeasurable"
 
@@ -826,10 +841,10 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
     confidence_by_label: dict[str, float] = {}
     # A requirement that names a whole subject is read across the topics under it, not through one anchor id.
     subject_members = {
-        r["text"]: list(r.get("concept_ids") or []) for r in (jd.requirements or []) if r.get("subject")
+        r["text"]: list(r.get("concept_ids") or []) for r in requirements if r.get("subject")
     }
 
-    for label, concept_id in jd.resolved_concepts.items():
+    for label, concept_id in resolved.items():
         row = measured_map.get(concept_id)
         mastery_p = row.get("mastery_p") if row else None
 
@@ -895,9 +910,7 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
     #  gaps and are not silence either: `met_by_alternative` says the posting
     #  asked and this student answered it another way, which is a different
     #  fact from "not measured" and has to look different.
-    label_by_requirement = {
-        requirement["id"]: requirement["text"] for requirement in (jd.requirements or [])
-    }
+    label_by_requirement = {requirement["id"]: requirement["text"] for requirement in requirements}
     buckets = (covered, weak, not_measured, unmeasurable)
 
     def _standing(label: str) -> tuple[int, float]:
@@ -912,7 +925,7 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
         return rank, mastery_by_label.get(label) or 0.0
 
     met_by_alternative: dict[str, str] = {}
-    for group in jd.requirement_groups or []:
+    for group in groups:
         members = [
             label_by_requirement.get(requirement_id)
             for requirement_id in group.get("requirement_ids", [])
@@ -941,7 +954,7 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
         "coverage_score": coverage_score,
         "measured_against": "M04" if m04_answered else None,
         "measured_count": measured_count,
-        "requirement_count": len(jd.resolved_concepts) + len(unmeasurable),
+        "requirement_count": len(resolved) + len(unmeasurable),
         "covered": covered,
         "weak": weak,
         "not_measured": not_measured,
@@ -961,15 +974,15 @@ def get_jd_coverage(jd_id: uuid.UUID, candidate_id: uuid.UUID, session: Session 
         # the first is small and the second is nearly everything, and reporting
         # only the first said "72 of 73 untestable" about a JD where 72 are
         # perfectly askable.
-        "grounded_count": sum(1 for r in (jd.requirements or []) if r.get("grounded")),
-        "testable_count": sum(1 for r in (jd.requirements or []) if r.get("testable")),
-        "requirement_total": len(jd.requirements or []),
+        "grounded_count": sum(1 for r in requirements if r.get("grounded")),
+        "testable_count": sum(1 for r in requirements if r.get("testable")),
+        "requirement_total": len(requirements),
         # label -> the alternative that met the same requirement. A student
         # asking "why is nothing being said about Java?" gets an answer.
         "met_by_alternative": met_by_alternative,
         # The ids themselves, so a caller can show WHICH concept a
         # requirement was matched to alongside where that id came from.
-        "resolved_concepts": jd.resolved_concepts,
+        "resolved_concepts": resolved,
         "concept_source": jd.concept_source,
         "scanned_against": jd.scanned_against,
         "degraded": degraded,
@@ -992,7 +1005,9 @@ class PlanIn(BaseModel):
     minutes: int = 45
 
 
-def _evidence_for(jd: JobDescription, candidate_id: str) -> dict[str, float]:
+def _evidence_for(
+    jd: JobDescription, candidate_id: str, requirements: list[dict[str, Any]]
+) -> dict[str, float]:
     """M15's per-requirement nudge, or nothing at all (FR-2.13).
 
     Nothing at all is the ordinary case and it costs one cached probe: M15 down,
@@ -1007,7 +1022,7 @@ def _evidence_for(jd: JobDescription, candidate_id: str) -> dict[str, float]:
         role_title=jd.role_title or "",
         archetype=jd.role_archetype,
         eligibility=jd.eligibility or {},
-        requirements=jd.requirements or [],
+        requirements=requirements,
         candidate_id=candidate_id,
     )
     return brief.evidence_boost if brief else {}
@@ -1040,12 +1055,14 @@ def post_jd_plan(
         raise HTTPException(status_code=404, detail="Job Description not found")
 
     coverage = get_jd_coverage(jd_id, candidate_id, session)
+    # The same corrected list the coverage above was read from (FR-2.10).
+    requirements, _, _ = _effective_set(jd, candidate_id, session)
 
     return build_plan(
         jd_id=str(jd_id),
         candidate_id=str(candidate_id),
         total_minutes=payload.minutes,
-        requirements=jd.requirements or [],
+        requirements=requirements,
         states=coverage["states"],
         mastery=coverage["mastery"],
         # EC-2.5. An HR interview does not open a coding round because the JD
@@ -1055,7 +1072,7 @@ def post_jd_plan(
         # bounded nudge to §6.4's weights. Built from the same function the
         # brief route serves, so the plan and the panel beside it can never
         # disagree about which drive this posting is.
-        evidence=_evidence_for(jd, str(candidate_id)),
+        evidence=_evidence_for(jd, str(candidate_id), requirements),
         # §6.6. A plan rebuilt mid-session must not re-ask what the session has
         # already covered, and the only thing that knows is the ledger.
         already_asked=covered_counts(
@@ -1165,13 +1182,19 @@ def get_jd_company(
     if not jd:
         raise HTTPException(status_code=404, detail="Job Description not found")
 
+    # With a student named, their corrected list: the plan is nudged by the same
+    # brief, and the two must not disagree.
+    requirements = jd.requirements or []
+    if candidate_id:
+        requirements, _, _ = _effective_set(jd, candidate_id, session)
+
     return build_brief(
         dependency_registry(),
         company_name=jd.company_name or "",
         role_title=jd.role_title or "",
         archetype=jd.role_archetype,
         eligibility=jd.eligibility or {},
-        requirements=jd.requirements or [],
+        requirements=requirements,
         candidate_id=str(candidate_id) if candidate_id else None,
     )
 
@@ -1199,6 +1222,7 @@ def get_jd_match(
         raise HTTPException(status_code=404, detail="Job Description not found")
 
     resume, status = get_candidate_resume(candidate_id)
+    requirements, groups, _ = _effective_set(jd, candidate_id, session)
 
     return build_match(
         jd_id=str(jd_id),
@@ -1206,8 +1230,8 @@ def get_jd_match(
         resume=resume,
         resume_status=status,
         eligibility=jd.eligibility or {},
-        requirements=jd.requirements or [],
-        groups=jd.requirement_groups or [],
+        requirements=requirements,
+        groups=groups,
     )
 
 
@@ -1640,6 +1664,38 @@ class RequirementEditIn(BaseModel):
     value: str = ""
 
 
+def _keep_ids(
+    requirements: list[dict[str, Any]],
+    groups: list[dict[str, Any]],
+    stored: list[dict[str, Any]],
+    edits: list[RequirementEdit],
+) -> None:
+    """Give a re-read list the ids the shared parse gave, in place.
+
+    `locate` numbers from R-1 every time it runs, so removing one requirement
+    renumbered the rest. The plan and the coverage ledger name requirements by
+    id, and M06 joins the plan to this list by id: one correction and R-3 was a
+    different topic on each side. An added requirement is numbered after the
+    parse's own, by when it was first added, so a later edit cannot move it.
+    """
+
+    def key(label: str) -> str:
+        return " ".join(label.lower().split())
+
+    ids = {key(r["text"]): r["id"] for r in stored}
+    last = max((int(r["id"].rpartition("-")[2]) for r in stored), default=0)
+    for edit in sorted(edits, key=lambda e: e.created_at):
+        if edit.action == ADD and key(edit.target) not in ids:
+            last += 1
+            ids[key(edit.target)] = f"R-{last}"
+
+    renamed = {r["id"]: ids.get(key(r["text"]), r["id"]) for r in requirements}
+    for requirement in requirements:
+        requirement["id"] = renamed[requirement["id"]]
+    for group in groups:
+        group["requirement_ids"] = [renamed.get(i, i) for i in group["requirement_ids"]]
+
+
 def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session):
     """This candidate's view of a shared parse, with their edits applied.
 
@@ -1666,6 +1722,10 @@ def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session
     # says which ids came from M04 and which the offline table guessed.
     concept_source = dict(jd.concept_source or {})
     concept_source.update(extra_sources)
+    resolved = dict(jd.resolved_concepts or {})
+    for edit in edits:
+        if edit.action == ADD and edit.value and edit.target in labels:
+            resolved.setdefault(edit.target, edit.value)
 
     inferred = [r["text"] for r in stored if r.get("source") == "archetype"]
     # A whole subject keeps the topics it was expanded to when the set is re-read after an edit.
@@ -1673,14 +1733,16 @@ def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session
     result = locate(
         jd.raw_text,
         labels,
-        resolved=jd.resolved_concepts or {},
+        resolved=resolved,
         sources=concept_source,
-        disjunctions=find_disjunctions(labels, jd.resolved_concepts or {}),
+        disjunctions=find_disjunctions(labels, resolved),
         inferred=[label for label in inferred if label in labels],
         necessity_overrides=overrides,
         subjects=subjects,
     )
     requirements = [r.model_dump(mode="json") for r in result.requirements]
+    groups = [g.model_dump(mode="json") for g in result.groups]
+    _keep_ids(requirements, groups, stored, edits)
 
     # A label the student ADDED is theirs, and §6.4 discounts anything that is
     # not `jd` to 0.75 — so their addition counts, and counts slightly less
@@ -1690,7 +1752,6 @@ def _effective_set(jd: JobDescription, candidate_id: uuid.UUID, session: Session
         if " ".join(requirement["text"].lower().split()) in added:
             requirement["source"] = "user"
 
-    groups = [g.model_dump(mode="json") for g in result.groups]
     return requirements, groups, len(edits)
 
 
@@ -1755,12 +1816,19 @@ def edit_requirements(
     if not jd:
         raise HTTPException(status_code=404, detail="Job Description not found")
 
+    target = payload.target.strip()
+    value = payload.value.strip()
+    if payload.action == ADD:
+        # Looked up like any label the parser found, so "you missed SQL" is measured and
+        # asked about like SQL rather than reported as something we hold no concept for.
+        value = resolve_labels([target]).get(target) or ""
+
     edit = RequirementEdit(
         candidate_id=candidate_id,
         jd_id=jd_id,
         action=payload.action,
-        target=payload.target.strip(),
-        value=payload.value.strip(),
+        target=target,
+        value=value,
     )
     session.add(edit)
     session.commit()
@@ -2199,7 +2267,11 @@ def session_coverage(
     asked = covered_counts(rows)
     scores = scores_by_requirement(rows)
 
+    # The student's own list on top, so one they added has its name here too. The
+    # shared parse underneath still names one they removed after being asked it.
     by_id = {r["id"]: r for r in (jd.requirements if jd else []) or []}
+    if jd:
+        by_id.update({r["id"]: r for r in _effective_set(jd, candidate_id, session)[0]})
     requirements = [
         {
             "requirement_id": rid,

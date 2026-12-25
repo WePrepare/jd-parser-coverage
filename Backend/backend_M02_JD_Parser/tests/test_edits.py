@@ -259,3 +259,111 @@ def test_a_student_cannot_edit_another_students_view(client, m04, session):
     )
 
     assert res.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+#  A correction reaches everything built on the list (2026-12-25)
+# ---------------------------------------------------------------------------
+
+
+def _coverage(client, jd_id, candidate):
+    res = client.get(f"/v1/jds/{jd_id}/coverage/{candidate}")
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _plan(client, jd_id, candidate):
+    res = client.post(f"/v1/jds/{jd_id}/plan/{candidate}", json={"minutes": 60})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _planned(plan) -> set[str]:
+    return {a["requirement_text"] for a in plan["allocations"]}
+
+
+def test_a_removed_requirement_leaves_the_gap_and_the_plan(client, m04):
+    jd_id = _jd(client)
+    me = uuid.uuid4()
+    assert "Docker" in _coverage(client, jd_id, me)["states"]
+    assert "Docker" in _planned(_plan(client, jd_id, me))
+
+    _edit(client, jd_id, me, action="remove", target="Docker")
+
+    body = _coverage(client, jd_id, me)
+    assert "Docker" not in body["states"]
+    assert body["requirement_total"] == len(_effective(client, jd_id, me)["requirements"])
+    assert "Docker" not in _planned(_plan(client, jd_id, me))
+    # And only for the student who said so.
+    assert "Docker" in _planned(_plan(client, jd_id, uuid.uuid4()))
+
+
+def test_an_added_topic_m04_knows_is_measured_and_planned(client, m04_mastery):
+    m04_mastery(
+        {"measured": [{"concept_id": "concept:transactions_acid", "mastery_p": 0.2, "se": 0.3}]}
+    )
+    jd_id = _jd(client)
+    me = uuid.uuid4()
+    _edit(client, jd_id, me, action="add", target="Transactions")
+
+    assert _coverage(client, jd_id, me)["states"]["Transactions"] == "weak"
+    assert "Transactions" in _planned(_plan(client, jd_id, me))
+
+
+def test_an_added_topic_nothing_knows_is_listed_as_one_we_cannot_ask(client, m04):
+    """No concept for it and no line in the posting to cite: said, not dropped."""
+    jd_id = _jd(client)
+    me = uuid.uuid4()
+    _edit(client, jd_id, me, action="add", target="Terraform")
+
+    assert "Terraform" in _coverage(client, jd_id, me)["unmeasurable"]
+    assert "Terraform" in _plan(client, jd_id, me)["unmeasurable"]
+
+
+def test_the_plan_and_the_list_name_a_requirement_by_the_same_id(client, m04):
+    """M06 joins the two by id to know which concept a planned question is about."""
+    jd_id = _jd(client)
+    me = uuid.uuid4()
+    before = {r["text"]: r["id"] for r in _effective(client, jd_id, me)["requirements"]}
+
+    first = min(before, key=lambda text: int(before[text].split("-")[1]))
+    _edit(client, jd_id, me, action="remove", target=first)
+    _edit(client, jd_id, me, action="add", target="Terraform")
+    _edit(client, jd_id, me, action="add", target="Ansible")
+    after = {r["text"]: r["id"] for r in _effective(client, jd_id, me)["requirements"]}
+
+    assert {t: i for t, i in after.items() if t in before} == {
+        t: i for t, i in before.items() if t != first
+    }
+    assert len(set(after.values())) == len(after)
+    for allocation in _plan(client, jd_id, me)["allocations"]:
+        assert after[allocation["requirement_text"]] == allocation["requirement_id"]
+
+    ansible = after["Ansible"]
+    _edit(client, jd_id, me, action="remove", target="Terraform")
+    again = {r["text"]: r["id"] for r in _effective(client, jd_id, me)["requirements"]}
+    assert again["Ansible"] == ansible
+
+
+def test_a_choice_still_points_at_its_own_requirements_after_an_edit(client, m04):
+    text = """Backend Engineer
+
+Requirements:
+- Docker
+- Java or Python
+- SQL
+- Git
+- Kafka
+"""
+    res = _parse_response(client, text=text)
+    jd_id = res.json()["id"]
+    me = uuid.uuid4()
+
+    def choices(body):
+        by_id = {r["id"]: r["text"] for r in body["requirements"]}
+        return [{by_id[i] for i in g["requirement_ids"]} for g in body["requirement_groups"]]
+
+    assert choices(_effective(client, jd_id, me)) == [{"Java", "Python"}]
+    assert choices(_edit(client, jd_id, me, action="remove", target="Docker")) == [
+        {"Java", "Python"}
+    ]
