@@ -57,7 +57,9 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from ai_core import service
 from ai_core.concepts import normalise_alias
+from ai_core.guard import identity_headers
 from pydantic import BaseModel, Field
 
 #: How far a requirement's weight may move on M15's evidence, either way.
@@ -484,26 +486,34 @@ def evidence_boost(
 # ---------------------------------------------------------------------------
 
 
-def m15_get(deps: Any, path: str, *, timeout: float = 2.0) -> Any | None:
+def m15_get(
+    deps: Any, path: str, *, timeout: float = 2.0, candidate_id: str | None = None
+) -> Any | None:
     """GET from M15, or None.
 
     Probes first, like `_m04_get`: `is_available` is cached and the call is
     not, and asking a dead port costs a socket timeout every time.
 
-    No identity header. M15's company routes are public by design — reported
-    questions and drive figures are what every student on the campus sees — and
-    sending a candidate id to a route that does not gate on one would be
-    handing a personal identifier to a service with no reason to hold it.
-    `ranked_for` is the exception and it is a query parameter M15 documents,
-    used only when M02 has already authorised the caller for that candidate.
+    No identity header, unless the page is asked for a student. M15's company
+    routes are public by design — reported questions and drive figures are what
+    every student on the campus sees — and sending a candidate id to a route
+    that does not gate on one would be handing a personal identifier to a
+    service with no reason to hold it.
+
+    `for_candidate` is gated: M15 answers 403 unless the caller says who the
+    student is, and vouches for it. Until 2026-12-25 this sent neither, so the
+    page came back empty exactly when a student was asking: no topics seen, no
+    nudge to their plan. M02 has already checked the caller may see them.
     """
     dep = deps.get("M15")
     if dep is None or not dep.base_url or not deps.is_available("M15"):
         return None
     try:
-        with urllib.request.urlopen(
-            f"{dep.base_url.rstrip('/')}{path}", timeout=timeout
-        ) as response:
+        request = urllib.request.Request(f"{dep.base_url.rstrip('/')}{path}")
+        if candidate_id:
+            for name, value in {**identity_headers(candidate_id), **service.headers()}.items():
+                request.add_unredirected_header(name, value)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read())
     except Exception:
         return None
@@ -587,7 +597,12 @@ def build_brief(
         # A page assembles claims across several blocks, so it is slower than
         # the list. Still inside M02's own §16 budget, and the alternative is
         # not asking.
-        got = m15_get(deps, f"/v1/companies/{company_id}/page?{query}{tail}", timeout=4.0)
+        got = m15_get(
+            deps,
+            f"/v1/companies/{company_id}/page?{query}{tail}",
+            timeout=4.0,
+            candidate_id=candidate_id,
+        )
         return got if isinstance(got, dict) else {}
 
     page: dict[str, Any] = {}
