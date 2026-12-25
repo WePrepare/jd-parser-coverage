@@ -411,7 +411,7 @@ def m15_answers(monkeypatch):
     """Route M15 paths to a dict, so a test states the upstream as data."""
 
     def install(routes: dict):
-        def fake_get(deps, path, timeout=2.0):
+        def fake_get(deps, path, timeout=2.0, candidate_id=None):
             if deps.get("M15") is None or not deps.is_available("M15"):
                 return None
             # Longest prefix first: "/v1/companies/c1/variants" also starts
@@ -544,6 +544,63 @@ def test_m15s_own_word_for_its_evidence_is_passed_through(m15_answers):
 
     assert brief is not None
     assert brief.data_sufficiency == "thin"
+
+
+def test_a_students_page_says_who_is_asking(monkeypatch):
+    """M15 refuses `for_candidate` from a caller who does not say who they are for."""
+    from ai_core.guard import identity_headers
+
+    seen = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return b'{"report_count": 3}'
+
+    def fake_open(request, timeout=None):
+        seen.append(request)
+        return Answer()
+
+    monkeypatch.setenv("SERVICE_SECRET", "s" * 40)
+    monkeypatch.setattr(m15.urllib.request, "urlopen", fake_open)
+
+    deps = _FakeDeps()
+    m15.m15_get(deps, "/v1/companies")
+    m15.m15_get(deps, "/v1/companies/c1/page?for_candidate=abc", candidate_id="abc")
+
+    public, personal = ({k.lower(): v for k, v in r.header_items()} for r in seen)
+    wanted = {k.lower(): v for k, v in {**identity_headers("abc"), **m15.service.headers()}.items()}
+    assert not set(wanted) & set(public)
+    assert wanted and wanted.items() <= personal.items()
+
+
+def test_the_brief_asks_for_the_page_as_the_student(monkeypatch):
+    asked = {}
+
+    def fake_get(deps, path, timeout=2.0, candidate_id=None):
+        asked[path] = candidate_id
+        if "/page" in path:
+            return _page(_tech(["dbms"], 2))
+        return [] if "/variants" in path else [{"id": "c1", "canonical_name": "Zoho", "aliases": []}]
+
+    monkeypatch.setattr(m15, "m15_get", fake_get)
+    m15.build_brief(
+        _FakeDeps(),
+        company_name="Zoho",
+        role_title="Engineer",
+        archetype=None,
+        eligibility={},
+        requirements=[],
+        candidate_id="abc",
+    )
+    pages = {path: who for path, who in asked.items() if "/page" in path}
+    assert pages and set(pages.values()) == {"abc"}
+    assert all("for_candidate=abc" in path for path in pages)
 
 
 def test_an_unknown_company_is_none(m15_answers):

@@ -66,7 +66,7 @@ def m15_drives(monkeypatch):
             ),
         }
 
-        def fake_get(deps, path, timeout=2.0):
+        def fake_get(deps, path, timeout=2.0, candidate_id=None):
             if not available:
                 return None
             # Longest prefix first. "/v1/companies/{id}/variants" also starts
