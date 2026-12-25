@@ -92,7 +92,7 @@ export function CompanyDoor() {
               setQuery(event.target.value);
               setCompanyId(null);
             }}
-            placeholder="TCS, Cognizant, Zoho…"
+            placeholder="TCS, Cognizant, Infosys…"
             className="mt-1.5 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-brand focus:outline-none"
           />
         </label>
