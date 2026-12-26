@@ -7,22 +7,47 @@ this is the postings' half, and M05's `/v1/bank/coverage` is the other.
 
 A posting is a public document, so the counts say nothing about a student; the
 text of a posting is never returned, only the requirement's own words.
+
+A posting is read once and kept, so its requirements are as old as the rules that
+read it. The count reads it again (26 December: the page listed "This role offers an
+excellent", and "persuasive skills" as a topic we lack weeks after we had it). What
+is stored, and so a student's own plan, is not changed by this.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Callable, Iterable
+from functools import lru_cache
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .extract import names_the_role
+from .extract import (
+    _contains_phrase,
+    extract_surface_forms,
+    names_the_role,
+    normalise_alias,
+    piece_of_a_sentence,
+    prose_safe_alias,
+)
+from .normalise import for_requirements
 
 #: A student who only picked a role brought no posting: those requirements are ours.
 NOT_A_POSTING = "archetype"
 #: The jobs named beside a requirement.
 ROLES = 3
+#: "EdTech sector", "fast-paced sales environment": where the job is, not what it asks for.
+_WORKPLACE = re.compile(r"\b(?:sector|industry|environment|workplace|culture|atmosphere)$", re.IGNORECASE)
+
+
+class Posting(NamedTuple):
+    role: str
+    extracted_by: str
+    #: As stored when it was read.
+    requirements: list[dict[str, Any]]
+    text: str = ""
 
 
 class AskedFor(BaseModel):
@@ -49,24 +74,79 @@ def _key(requirement: dict[str, Any]) -> tuple[str, str]:
     return "words", " ".join(str(requirement.get("text") or "").lower().split())
 
 
-def asked_for(postings: Iterable[tuple[str, str, list[dict[str, Any]]]]) -> AskedForReport:
-    """`(role_title, extracted_by, requirements)` for each posting, as stored."""
-    read = 0
-    words: dict[tuple[str, str], Counter[str]] = {}
-    roles: dict[tuple[str, str], Counter[str]] = {}
-    latest: dict[tuple[str, str], dict[str, Any]] = {}
-    for role, extracted_by, requirements in postings:
-        if extracted_by == NOT_A_POSTING:
-            continue
-        read += 1
-        here: dict[tuple[str, str], dict[str, Any]] = {}
-        for requirement in requirements or []:
+@lru_cache(maxsize=2048)
+def _forms_today(text: str) -> tuple[str, ...]:
+    return tuple(extract_surface_forms(for_requirements(text)))
+
+
+def _whole(label: str, posting: Posting) -> str:
+    """The label as today's rules read it: "Generation & Prospecting" was "Lead Generation & Prospecting"."""
+    key = normalise_alias(label)
+    forms = {normalise_alias(form): form for form in _forms_today(posting.text)} if posting.text else {}
+    if key in forms:
+        return label
+    return next((form for said, form in forms.items() if _contains_phrase(said, key)), label)
+
+
+def _still_asked(label: str, matched: bool, posting: Posting) -> bool:
+    """Would the posting, read today, still be said to ask for this?"""
+    if names_the_role(label, posting.role) or piece_of_a_sentence(label):
+        return False
+    if matched:
+        return True
+    if _WORKPLACE.search(label):
+        return False
+    key = normalise_alias(label)
+    if not posting.text or key in {normalise_alias(form) for form in _forms_today(posting.text)}:
+        return True
+    # An ordinary word from the middle of a sentence ("process") names a skill only inside a list.
+    return prose_safe_alias(label)
+
+
+def _read_again(
+    postings: list[Posting], resolve: Callable[[list[str]], dict[str, str | None]] | None
+) -> Iterable[tuple[str, list[dict[str, Any]]]]:
+    """Each posting's role and what it asks for, by today's rules and today's topics."""
+    stated: list[tuple[Posting, list[dict[str, Any]]]] = []
+    for posting in postings:
+        needs = []
+        for requirement in posting.requirements or []:
             # Not in the posting: a student's own addition, or what the role usually needs.
             if requirement.get("source", "jd") != "jd" or not requirement.get("text"):
                 continue
-            # A posting read before that rule can still hold its own title as something it asks for.
-            if names_the_role(str(requirement["text"]), role):
-                continue
+            label = str(requirement["text"])
+            if not requirement.get("concept_ids"):
+                label = _whole(label, posting)
+            needs.append({**requirement, "text": label})
+        stated.append((posting, needs))
+    labels = sorted({n["text"] for _, needs in stated for n in needs if not n.get("subject")})
+    topics = resolve(labels) if resolve and labels else {}
+    for posting, needs in stated:
+        kept = []
+        for need in needs:
+            topic = None if need.get("subject") else topics.get(need["text"])
+            if topic:
+                need = {**need, "concept_ids": [topic]}
+            elif not need.get("subject") and not prose_safe_alias(need["text"]):
+                need = {**need, "concept_ids": need.get("concept_ids") if not any(topics.values()) else []}
+            if _still_asked(need["text"], bool(need.get("concept_ids")), posting):
+                kept.append(need)
+        yield posting.role, kept
+
+
+def asked_for(
+    postings: Iterable[Posting | tuple[str, str, list[dict[str, Any]]]],
+    resolve: Callable[[list[str]], dict[str, str | None]] | None = None,
+) -> AskedForReport:
+    """What the postings ask for. `resolve` matches words to topics as M04 knows them now."""
+    given = [Posting(*posting) for posting in postings]
+    words: dict[tuple[str, str], Counter[str]] = {}
+    roles: dict[tuple[str, str], Counter[str]] = {}
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    brought = [posting for posting in given if posting.extracted_by != NOT_A_POSTING]
+    for role, requirements in _read_again(brought, resolve):
+        here: dict[tuple[str, str], dict[str, Any]] = {}
+        for requirement in requirements:
             here.setdefault(_key(requirement), requirement)
         for key, requirement in here.items():
             words.setdefault(key, Counter())[str(requirement["text"])] += 1
@@ -83,7 +163,7 @@ def asked_for(postings: Iterable[tuple[str, str, list[dict[str, Any]]]]) -> Aske
         for key, counted in words.items()
     ]
     found.sort(key=lambda r: (-r.postings, r.text.lower()))
-    return AskedForReport(postings=read, requirements=found)
+    return AskedForReport(postings=len(brought), requirements=found)
 
 
-__all__ = ["AskedFor", "AskedForReport", "asked_for"]
+__all__ = ["AskedFor", "AskedForReport", "Posting", "asked_for"]

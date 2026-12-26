@@ -7,7 +7,11 @@ or ECE" read as two branches. Each line here is from that posting.
 
 from __future__ import annotations
 
-from backend_M02_JD_Parser.extract import extract_eligibility, extract_surface_forms
+from backend_M02_JD_Parser.extract import (
+    extract_eligibility,
+    extract_surface_forms,
+    prose_surfaces,
+)
 
 POSTING = """Requirements
 - B.Tech/B.E. in CSE, IT or ECE, graduating in 2026, CGPA 7.0 or above
@@ -68,3 +72,16 @@ def test_the_last_branch_after_or_is_eligible_too():
 def test_it_in_a_sentence_is_not_a_branch():
     got = extract_surface_forms("Requirements\n- Experience with it, Python and SQL\n")
     assert "Python" in got and "SQL" in got
+
+
+def test_c_cplusplus_and_csharp_are_three_languages():
+    """One key for all three meant only the first was kept (26 December)."""
+    assert extract_surface_forms("Skills\nC, C++, C#, Java\n") == ["C", "C++", "C#", "Java"]
+    concepts = [
+        {"name": "Modern C++", "aliases": ["cpp", "c plus plus"]},
+        {"name": "C# and .NET", "aliases": ["csharp", "c sharp"]},
+    ]
+    assert prose_surfaces("You will write C++ and C# code.", concepts) == {
+        "Modern C++": "C++",
+        "C# and .NET": "C#",
+    }

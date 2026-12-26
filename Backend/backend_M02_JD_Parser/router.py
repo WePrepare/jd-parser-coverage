@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any
 
 from ai_core import service
-from ai_core.concepts import normalise_alias
 from ai_core.dependencies import DependencyRegistry, DependencyStatus
 from ai_core.guard import candidate_guard, require_role
 from ai_core.identity import Role
@@ -46,7 +45,7 @@ from sqlmodel import Session, select
 
 from backend_M02_JD_Parser.archetypes import ARCHETYPES, BY_ID, backfill_labels, candidates
 from backend_M02_JD_Parser.archetypes import match as match_archetype
-from backend_M02_JD_Parser.asked_for import AskedForReport, asked_for
+from backend_M02_JD_Parser.asked_for import AskedForReport, Posting, asked_for
 from backend_M02_JD_Parser.company import (
     CompanyBrief,
     build_brief,
@@ -55,6 +54,7 @@ from backend_M02_JD_Parser.company import (
 )
 from backend_M02_JD_Parser.documents import UnreadableDocument, to_text
 from backend_M02_JD_Parser.edits import ACTIONS, ADD, NECESSITY, RequirementEdit, effective
+from backend_M02_JD_Parser.labels import normalise_alias
 from backend_M02_JD_Parser.language import dominant_script
 from backend_M02_JD_Parser.ledger import (
     ANSWERED,
@@ -83,6 +83,7 @@ from .extract import (
     find_disjunctions,
     locate,
     names_the_role,
+    piece_of_a_sentence,
     prose_surfaces,
     slash_parts,
 )
@@ -589,7 +590,12 @@ def parse_jd(
     seen: set[str] = set()
     for label in surface_forms:
         key = normalise_alias(label)
-        if key and key not in seen and not names_the_role(label, payload.role_title):
+        if (
+            key
+            and key not in seen
+            and not names_the_role(label, payload.role_title)
+            and not piece_of_a_sentence(label)
+        ):
             seen.add(key)
             labels.append(label)
     # A prose hit already inside a stated label ("RAG" in "RAG pipelines") is
@@ -792,9 +798,17 @@ def what_postings_ask_for(session: Session = Depends(get_db)):
     """What all postings ask for, most asked first (`asked_for.py`). Staff see it beside the
     question bank's own counts, to know what to write questions on next."""
     rows = session.exec(
-        select(JobDescription.role_title, JobDescription.extracted_by, JobDescription.requirements)
+        select(
+            JobDescription.role_title,
+            JobDescription.extracted_by,
+            JobDescription.requirements,
+            JobDescription.raw_text,
+        )
     ).all()
-    return asked_for((role, by or "", needs or []) for role, by, needs in rows)
+    return asked_for(
+        (Posting(role, by or "", needs or [], text or "") for role, by, needs, text in rows),
+        resolve_labels,
+    )
 
 
 @router.get("/jds/{jd_id}", response_model=JobDescription)

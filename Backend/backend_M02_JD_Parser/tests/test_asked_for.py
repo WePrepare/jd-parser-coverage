@@ -67,6 +67,71 @@ def test_a_jobs_own_title_is_not_counted_as_asked_for():
     assert [r.text for r in report.requirements] == ["referrals"]
 
 
+SALES = """Role Overview
+As a Business Development Associate, you will promote our programs. This role offers an excellent
+opportunity to develop sales, communication, and business development skills in the fast-growing
+EdTech sector.
+Key Responsibilities
+Lead Generation & Prospecting
+Build strong relationships with students throughout the process.
+"""
+#: What the page showed on 26 December for one posting: cuts made by rules that have since changed.
+STORED = [
+    "As a Business Development Associate",
+    "This role offers an excellent",
+    "opportunity to develop sales",
+    "Generation & Prospecting",
+    "process",
+    "EdTech sector",
+    "sales",
+    "persuasive skills",
+]
+
+
+def test_an_old_reading_is_read_again_with_todays_rules():
+    topics = {
+        "sales": "concept:selling",
+        "persuasive skills": "concept:persuasion",
+        "Lead Generation & Prospecting": "concept:leads",
+    }
+    needs = [need(text) for text in STORED]
+    needs[4] = need("process", "concept:process_vs_thread")
+    posting = ("Business Development Intern", "lexicon+model", needs, SALES)
+    report = asked_for([posting], lambda labels: {label: topics.get(label) for label in labels})
+    assert {r.text: r.concept_ids for r in report.requirements} == {
+        "sales": ["concept:selling"],
+        "persuasive skills": ["concept:persuasion"],
+        "Lead Generation & Prospecting": ["concept:leads"],
+    }
+
+
+def test_two_wordings_meet_once_the_topic_is_known():
+    posting = lambda words: ("Sales", "lexicon", [need(words)], f"Skills\n{words}, Excel\n")  # noqa: E731
+    report = asked_for(
+        [posting("communication skills"), posting("Confident communicators")],
+        lambda labels: dict.fromkeys(labels, "concept:communication"),
+    )
+    assert [(r.postings, r.concept_ids) for r in report.requirements] == [
+        (2, ["concept:communication"])
+    ]
+
+
+def test_when_the_topics_cannot_be_reached_the_stored_ones_stay():
+    stored = [need("SQL", "concept:sql_queries"), need("Tally")]
+    report = asked_for(
+        [("Accountant", "lexicon", stored, "Skills\nSQL, Tally\n")],
+        lambda labels: dict.fromkeys(labels),
+    )
+    assert by_text(report)["SQL"].concept_ids == ["concept:sql_queries"]
+    assert by_text(report)["Tally"].concept_ids == []
+
+
+def test_a_header_field_is_not_a_skill():
+    needs = [need("Role: Software Engineer Trainee"), need("Docker")]
+    report = asked_for([("SDE", "lexicon", needs, "Skills\nDocker, Git\n")])
+    assert [r.text for r in report.requirements] == ["Docker"]
+
+
 def test_the_page_reads_it_and_a_student_cannot(client, session):
     session.add(
         JobDescription(
