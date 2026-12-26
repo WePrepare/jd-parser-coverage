@@ -61,6 +61,12 @@ def test_only_what_a_posting_said_is_counted():
     assert [r.text for r in report.requirements] == ["Selenium"]
 
 
+def test_a_jobs_own_title_is_not_counted_as_asked_for():
+    needs = [need("BDI"), need("Business Development Intern"), need("referrals")]
+    report = asked_for([("Business Development Intern (Inside Sales)", "lexicon", needs)])
+    assert [r.text for r in report.requirements] == ["referrals"]
+
+
 def test_the_page_reads_it_and_a_student_cannot(client, session):
     session.add(
         JobDescription(

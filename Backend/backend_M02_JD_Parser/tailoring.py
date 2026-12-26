@@ -47,6 +47,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from backend_M02_JD_Parser.extract import _governing_heading, _line_bounds
+from backend_M02_JD_Parser.match import joined_parts
 
 Level = Literal["direct", "partial"]
 Status = Literal["direct", "partial", "missing", "alternative", "unsupported"]
@@ -147,6 +148,9 @@ class TailorHit(BaseModel):
     end: int
     #: In the resume as uploaded (`natural`) or only in an edited/added line.
     natural: bool = True
+    #: Found by half of a joined name ("Lead generation" for "Lead Generation & Prospecting"): evidence,
+    #: and never the ground of a suggested edit.
+    half: bool = False
 
 
 class TailorRequirement(BaseModel):
@@ -445,6 +449,7 @@ def _hits_for(
     blocks: list[TailorBlock],
     *,
     alias_labels: list[str],
+    halves: list[str],
     use_original: bool,
     original_text: str,
 ) -> list[TailorHit]:
@@ -478,7 +483,7 @@ def _hits_for(
                 break
         if found:
             continue
-        for alias in alias_labels:
+        for alias in [*alias_labels, *halves]:
             spans = find(alias, text)
             if spans:
                 start, end = spans[0]
@@ -492,6 +497,7 @@ def _hits_for(
                         start=start,
                         end=end,
                         natural=use_original or bool(find(alias, original_text)),
+                        half=alias not in alias_labels,
                     )
                 )
                 break
@@ -510,6 +516,23 @@ def _spellings(text: str, resume: TailorResume) -> set[str]:
         for surface, canonical in (resume.canonical_skills or {}).items()
         if _norm(canonical) in target
     }
+
+
+def _halves(requirement: dict, resume: TailorResume) -> list[str]:
+    """Half of a joined name, on either side (26 Dec live run).
+
+    A resume that lists "Lead generation" was told "Lead Generation & Prospecting" is not on it. And M01
+    names a topic it read in a line: "negotiation with the title sponsor" is kept as "Negotiation and
+    Persuasion", which no line says. A half is evidence, never the whole: no edit is suggested from one,
+    or "negotiation" would be written down as "negotiation (Inside Sales)".
+    """
+    wanted = {str(c) for c in requirement.get("concept_ids") or []}
+    out = joined_parts(requirement["text"])
+    for label, concept in (resume.resolved_concepts or {}).items():
+        if str(concept) in wanted:
+            out.extend(joined_parts(label, words=1))
+    whole = {_norm(form) for form in forms(requirement["text"])}
+    return [part for part in out if _norm(part) not in whole]
 
 
 def _aliases(requirement: dict, resume: TailorResume) -> list[str]:
@@ -600,10 +623,12 @@ def analyse(
     status_then: dict[str, Status] = {}
     for requirement in requirements:
         aliases = _aliases(requirement, payload.resume)
+        halves = _halves(requirement, payload.resume)
         hits = _hits_for(
             requirement,
             visible,
             alias_labels=aliases,
+            halves=halves,
             use_original=False,
             original_text=original_corpus,
         )
@@ -620,6 +645,7 @@ def analyse(
             requirement,
             originals,
             alias_labels=aliases,
+            halves=halves,
             use_original=True,
             original_text=original_corpus,
         )
@@ -884,7 +910,7 @@ def _suggest(
         named = [h for h in row.hits if h.how != "same_concept"]
         direct = [h for h in named if h.level == "direct" and h.natural]
         listed = [h for h in named if h.how == "listed"]
-        alias = [h for h in row.hits if h.how == "same_concept"]
+        alias = [h for h in row.hits if h.how == "same_concept" and not h.half]
 
         # A. Shown in work, absent from the skills list → name it there.
         if (

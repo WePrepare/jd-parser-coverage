@@ -274,7 +274,11 @@ export function JdPage() {
 
       <Section
         label="What this job asks for"
-        meta={`${skillCount} matched · ${data.unresolved_skills.length} unmapped`}
+        meta={
+          data.unresolved_skills.length > 0
+            ? `${skillCount} asked for · no topic of ours for ${data.unresolved_skills.length}`
+            : `${skillCount} asked for`
+        }
       >
         {skillCount === 0 ? (
           <Empty title="No requirements matched">

@@ -280,6 +280,33 @@ def test_a_narrower_skill_is_kept_and_the_postings_word_named_beside_it():
     assert "Replace" not in use.reason.what
 
 
+def test_half_of_a_joined_name_is_evidence_and_never_an_edit():
+    # 26 Dec live run: a sales student was told all three were "not on your resume".
+    def ask(rid: str, text: str, *concepts: str) -> dict:
+        return {"id": rid, "text": text, "necessity": "must", "weight": 0.1, "concept_ids": concepts}
+
+    line = "Wrote the brochure and handled negotiation with the title sponsor."
+    blocks = [
+        _block("b1", "bullet", "experience", line),
+        _block("b2", "text", "skills", "Lead generation, Canva"),
+    ]
+    selling = "concept:negotiation_and_persuasion"
+    report = _analyse(
+        blocks,
+        resume=TailorResume(resolved_concepts={"Negotiation and Persuasion": selling}),
+        requirements=[
+            ask("R-1", "Lead Generation & Prospecting"),
+            ask("R-2", "Inside Sales", selling),
+            ask("R-3", "Ownership and Accountability", "concept:ownership"),
+        ],
+    )
+    assert _row(report, "Lead Generation & Prospecting").status == "partial"
+    assert _row(report, "Inside Sales").status == "partial"
+    assert _row(report, "Ownership and Accountability").status == "missing"
+    changed = [s.after or "" for s in report.suggestions if s.action == "replace"]
+    assert not any("Inside Sales" in after or "Prospecting" in after for after in changed)
+
+
 def test_a_missing_requirement_is_a_question_never_an_insertion():
     missing = _suggestion(_analyse(), "missing", "Kubernetes")
     assert missing.action == "confirm" and missing.needs_confirmation

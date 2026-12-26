@@ -54,6 +54,15 @@ def test_the_paragraph_goes_to_the_model_instead():
 @pytest.mark.parametrize("label", [ROLE, "business development intern", "BDI"])
 def test_the_jobs_own_title_is_not_something_it_asks_for(label):
     assert names_the_role(label, ROLE)
+    # Typed with what follows it on the posting, it is still the title (26 Dec live run).
+    for typed in (f"{ROLE} (Inside Sales)", f"{ROLE} - Summer 2027", f"{ROLE}, Bangalore"):
+        assert names_the_role(label, typed)
+
+
+def test_what_follows_the_title_is_still_something_it_asks_for():
+    assert not names_the_role("Inside Sales", f"{ROLE} (Inside Sales)")
+    assert not names_the_role("Sales", "Sales (Inside)")
+    assert not names_the_role("SQL", "SQL, Reporting")
 
 
 @pytest.mark.parametrize("label", ["Business Development", "SQL", "B", ""])

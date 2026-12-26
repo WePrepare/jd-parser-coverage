@@ -235,7 +235,7 @@ def test_a_drive_for_a_role_we_do_not_know_says_so(client, m15_drives, m04):
     assert "Pick a role instead" in res.json()["detail"]
 
 
-def test_m15_down_names_the_module_rather_than_404ing(client, m15_drives):
+def test_m15_down_says_so_rather_than_404ing(client, m15_drives):
     """ "No such drive" and "the module that knows about drives is not running"
     lead to completely different actions, and only one is the student's."""
     m15_drives(available=False)
@@ -243,7 +243,8 @@ def test_m15_down_names_the_module_rather_than_404ing(client, m15_drives):
     res = client.post("/v1/jds/from-drive", json={"company_id": COMPANY_ID, "drive_id": DRIVE_ID})
 
     assert res.status_code == 503
-    assert "M15" in res.json()["detail"]
+    assert "company list isn't answering" in res.json()["detail"]
+    assert "M15" not in res.json()["detail"]
     assert "paste" in res.json()["detail"]
 
 

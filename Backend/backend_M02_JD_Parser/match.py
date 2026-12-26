@@ -512,10 +512,23 @@ def _key(label: str) -> str:
 _CHOICE = re.compile(r"\s+/\s+")
 
 
+_JOINED = re.compile(r"\s+(?:and|&)\s+", re.IGNORECASE)
+
+
+def joined_parts(label: str, *, words: int = 2) -> list[str]:
+    """ "Lead Generation & Prospecting" is also asked for as "Lead Generation".
+
+    Only a side of at least `words` words: "Prospecting", or the "Algorithms" of "Data Structures and
+    Algorithms", says too little by itself to be found by its own name.
+    """
+    sides = [side.strip() for side in _JOINED.split(label) if side.strip()]
+    return [side for side in sides if len(side.split()) >= words] if len(sides) > 1 else []
+
+
 def _forms(label: str) -> list[str]:
-    """The label, then each side of a spaced-slash choice."""
+    """The label, then each side of a spaced-slash choice, then each full name it joins."""
     sides = [side.strip() for side in _CHOICE.split(label) if side.strip()]
-    return [label, *sides] if len(sides) > 1 else [label]
+    return [label, *(sides if len(sides) > 1 else []), *joined_parts(label)]
 
 
 def _match_key(label: str) -> str:
@@ -610,15 +623,16 @@ def _risks(
 
     flags = resume.get("red_flags") or []
     if flags:
+        # What they are, in the resume page's own sentences: a count alone sent the student looking (26 Dec).
+        said = [str(f["explanation"]).strip() for f in flags if f.get("explanation")]
+        if len(flags) > len(said[:3]):
+            said = said[:3] + ["Your Resume page lists them all."]
         risks.append(
             Risk(
                 severity="medium",
                 title=f"{len(flags)} thing{'' if len(flags) == 1 else 's'} on your resume "
                 "an interviewer will ask about",
-                detail=(
-                    "Gaps, overlaps or unverifiable claims that M01 flagged. They are not "
-                    "disqualifying; they are the questions you should have an answer ready for."
-                ),
+                detail=" ".join(said),
             )
         )
 

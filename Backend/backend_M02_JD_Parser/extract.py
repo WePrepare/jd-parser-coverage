@@ -896,14 +896,23 @@ def _fragments(line: str) -> list[str]:
     return out
 
 
+#: What follows a title rather than being part of it: "Business Development Intern (Inside Sales)", "… - Summer".
+_AFTER_TITLE = re.compile(r"\s*[(\[|,].*|\s+[-\u2013\u2014]\s.*")
+
+
 def names_the_role(label: str, role_title: str) -> bool:
     """The job's own title, or its initials, is not something the job asks for:
     "Job Description – Business Development Intern (BDI)" is a heading."""
-    said, title = normalise_alias(label), normalise_alias(role_title)
-    if not said or not title:
+    said = normalise_alias(label)
+    if not said:
         return False
-    initials = "".join(word[0] for word in title.split())
-    return said == title or (len(initials) > 1 and said == initials)
+    short = normalise_alias(_AFTER_TITLE.sub("", role_title, count=1))
+    # One word before the bracket ("Sales (Inside)") may well be the skill itself.
+    for title in {normalise_alias(role_title), short if " " in short else ""} - {""}:
+        initials = "".join(word[0] for word in title.split())
+        if said == title or (len(initials) > 1 and said == initials):
+            return True
+    return False
 
 
 def extract_surface_forms(text: str) -> list[str]:
