@@ -47,7 +47,7 @@ import json
 import pathlib
 from dataclasses import dataclass
 
-from ai_core.concepts import normalise_alias
+from backend_M02_JD_Parser.labels import normalise_alias
 
 #: False, and it is a claim about the CORPUS rather than about the code.
 #:

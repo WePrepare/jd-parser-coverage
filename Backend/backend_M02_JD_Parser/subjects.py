@@ -27,7 +27,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from ai_core.concepts import normalise_alias
+from backend_M02_JD_Parser.labels import normalise_alias
 
 #: Words between the parts of a title, left out of its initials.
 _JOINERS = frozenset({"and", "of", "the", "for", "in"})

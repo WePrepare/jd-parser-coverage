@@ -87,10 +87,10 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from ai_core.concepts import normalise_alias
 from pydantic import BaseModel, Field, computed_field
 
 from backend_M02_JD_Parser.classify import kind_of, measured_by, seniority_of
+from backend_M02_JD_Parser.labels import normalise_alias
 
 #: Longer than this and it is a sentence, not a skill. Five words admits
 #: "object oriented programming in java" and rejects a project bullet.
@@ -915,6 +915,20 @@ def names_the_role(label: str, role_title: str) -> bool:
     return False
 
 
+#: How a sentence about the job starts, and the fields a posting's header is made of. Nobody writes a skill
+#: this way: "As a Business Development Associate", "This role offers an excellent", "Role: Software Engineer".
+_SENTENCE_PIECE = re.compile(
+    r"^(?:as\s+an?|this|these|we|you|our|your|the\s+role|opportunit(?:y|ies)\s+to)\s|"
+    r"^(?:job\s+)?(?:role|title|position|designation|profile)\s*:",
+    re.IGNORECASE,
+)
+
+
+def piece_of_a_sentence(label: str) -> bool:
+    """Cut out of a sentence about the job, or out of its header: not something it asks for."""
+    return bool(_SENTENCE_PIECE.match(label.strip()))
+
+
 def extract_surface_forms(text: str) -> list[str]:
     """Every skill-shaped phrase the document actually contains, in order.
 
@@ -970,6 +984,14 @@ def extract_surface_forms(text: str) -> list[str]:
     return forms
 
 
+def _in_prose(alias: str) -> re.Pattern[str]:
+    """An alias where a posting writes it. The ontology spells "C++" and "C#" out; nobody else does."""
+    written = re.escape(alias.lower())
+    for said, sign in (("c plus plus", "c++"), ("c sharp", "c#")):
+        written = written.replace(re.escape(said), f"(?:{re.escape(said)}|{re.escape(sign)})")
+    return re.compile(rf"(?<!\w){written}(?!\w)")
+
+
 def scan_prose(text: str, concepts: list[dict[str, Any]]) -> set[str]:
     """Concept names whose name or an unambiguous alias appears in the text.
 
@@ -985,7 +1007,7 @@ def scan_prose(text: str, concepts: list[dict[str, Any]]) -> set[str]:
         for candidate in candidates:
             if not candidate or not prose_safe_alias(candidate):
                 continue
-            if re.search(rf"\b{re.escape(candidate.lower())}\b", haystack):
+            if _in_prose(candidate).search(haystack):
                 found.add(name)
                 break
 
@@ -1015,7 +1037,7 @@ def prose_surfaces(text: str, concepts: list[dict[str, Any]]) -> dict[str, str]:
         for candidate in [name, *concept.get("aliases", [])]:
             if not candidate or not prose_safe_alias(candidate):
                 continue
-            match = re.search(rf"\b{re.escape(candidate.lower())}\b", haystack)
+            match = _in_prose(candidate).search(haystack)
             if match:
                 written = text[match.start() : match.end()]
                 # The name itself, in another case, is still the name: keep its

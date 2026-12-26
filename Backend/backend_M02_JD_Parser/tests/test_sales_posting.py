@@ -13,6 +13,7 @@ from backend_M02_JD_Parser.extract import (
     _is_sub_heading,
     extract_surface_forms,
     names_the_role,
+    piece_of_a_sentence,
     prose_safe_alias,
     prose_surfaces,
 )
@@ -105,3 +106,21 @@ def test_a_list_after_a_paragraph_is_still_read():
 )
 def test_a_title_among_duties_keeps_its_first_word(line, title):
     assert _is_sub_heading(line) is title
+
+
+@pytest.mark.parametrize(
+    ("label", "piece"),
+    [
+        ("As a Business Development Associate", True),
+        ("This role offers an excellent", True),
+        ("opportunity to develop sales", True),
+        ("Role: Software Engineer Trainee", True),
+        ("Software as a service", False),
+        ("Role based access control", False),
+        ("IT support", False),
+        ("Weka", False),
+        ("Lead Generation & Prospecting", False),
+    ],
+)
+def test_a_piece_of_a_sentence_is_not_a_skill(label, piece):
+    assert piece_of_a_sentence(label) is piece
