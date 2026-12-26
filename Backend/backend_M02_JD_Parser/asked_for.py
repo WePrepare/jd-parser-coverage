@@ -17,6 +17,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from .extract import names_the_role
+
 #: A student who only picked a role brought no posting: those requirements are ours.
 NOT_A_POSTING = "archetype"
 #: The jobs named beside a requirement.
@@ -61,6 +63,9 @@ def asked_for(postings: Iterable[tuple[str, str, list[dict[str, Any]]]]) -> Aske
         for requirement in requirements or []:
             # Not in the posting: a student's own addition, or what the role usually needs.
             if requirement.get("source", "jd") != "jd" or not requirement.get("text"):
+                continue
+            # A posting read before that rule can still hold its own title as something it asks for.
+            if names_the_role(str(requirement["text"]), role):
                 continue
             here.setdefault(_key(requirement), requirement)
         for key, requirement in here.items():
