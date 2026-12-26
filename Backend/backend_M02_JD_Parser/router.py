@@ -86,8 +86,9 @@ from .extract import (
     piece_of_a_sentence,
     prose_surfaces,
     slash_parts,
+    with_parts,
 )
-from .subjects import expand_subjects
+from .subjects import Subjects, expand_subjects
 
 
 def get_db():
@@ -621,7 +622,11 @@ def parse_jd(
     #  One extra resolve call, and only when the posting contains a slash. With
     #  M04 down the offline table answers and fewer compounds split: scope
     #  narrows, nothing is invented.
-    compounds = {label: parts for label in labels if (parts := slash_parts(label))}
+    #  "Team player with excellent communication" is asked the same way (26 December): one requirement in
+    #  no topic, though both halves are topics.
+    compounds = {
+        label: parts for label in labels if (parts := slash_parts(label) or with_parts(label))
+    }
     if compounds:
         probe = sorted({part for parts in compounds.values() for part in parts})
         probed = resolve_labels(probe)
@@ -808,6 +813,7 @@ def what_postings_ask_for(session: Session = Depends(get_db)):
     return asked_for(
         (Posting(role, by or "", needs or [], text or "") for role, by, needs, text in rows),
         resolve_labels,
+        Subjects(get_m05_tracks()),
     )
 
 

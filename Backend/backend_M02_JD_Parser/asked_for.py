@@ -31,8 +31,10 @@ from .extract import (
     normalise_alias,
     piece_of_a_sentence,
     prose_safe_alias,
+    with_parts,
 )
 from .normalise import for_requirements
+from .subjects import Subjects
 
 #: A student who only picked a role brought no posting: those requirements are ours.
 NOT_A_POSTING = "archetype"
@@ -68,6 +70,9 @@ class AskedForReport(BaseModel):
 
 
 def _key(requirement: dict[str, Any]) -> tuple[str, str]:
+    if requirement.get("track"):
+        # "OOP" and "OOPs" are one subject, however many ways postings write it.
+        return "subject", str(requirement["track"])
     concepts = requirement.get("concept_ids") or []
     if len(concepts) == 1 and not requirement.get("subject"):
         return "topic", str(concepts[0])
@@ -103,8 +108,33 @@ def _still_asked(label: str, matched: bool, posting: Posting) -> bool:
     return prose_safe_alias(label)
 
 
+def _as_known_today(
+    need: dict[str, Any], topics: dict[str, str | None], subjects: Subjects | None
+) -> list[dict[str, Any]]:
+    """The requirement with today's topics: one, a whole subject's, or both halves of "team player with
+    excellent communication"."""
+    label = need["text"]
+    topic = None if need.get("subject") else topics.get(label)
+    if topic:
+        return [{**need, "concept_ids": [topic]}]
+    # A label that already has its one topic is not widened to a subject because M04 is away.
+    if need.get("subject") or not need.get("concept_ids"):
+        track = subjects.of(label) if subjects else None
+        if track:
+            members = subjects.members(track) or need.get("concept_ids")
+            return [{**need, "subject": True, "track": track, "concept_ids": members}]
+        halves = with_parts(label)
+        if halves and all(topics.get(half) for half in halves):
+            return [{**need, "text": half, "concept_ids": [topics[half]]} for half in halves]
+    if not need.get("subject") and not prose_safe_alias(label) and any(topics.values()):
+        return [{**need, "concept_ids": []}]
+    return [need]
+
+
 def _read_again(
-    postings: list[Posting], resolve: Callable[[list[str]], dict[str, str | None]] | None
+    postings: list[Posting],
+    resolve: Callable[[list[str]], dict[str, str | None]] | None,
+    subjects: Subjects | None,
 ) -> Iterable[tuple[str, list[dict[str, Any]]]]:
     """Each posting's role and what it asks for, by today's rules and today's topics."""
     stated: list[tuple[Posting, list[dict[str, Any]]]] = []
@@ -119,32 +149,31 @@ def _read_again(
                 label = _whole(label, posting)
             needs.append({**requirement, "text": label})
         stated.append((posting, needs))
-    labels = sorted({n["text"] for _, needs in stated for n in needs if not n.get("subject")})
+    said = {n["text"] for _, needs in stated for n in needs if not n.get("subject")}
+    labels = sorted(said.union(*(with_parts(label) for label in said)))
     topics = resolve(labels) if resolve and labels else {}
     for posting, needs in stated:
         kept = []
-        for need in needs:
-            topic = None if need.get("subject") else topics.get(need["text"])
-            if topic:
-                need = {**need, "concept_ids": [topic]}
-            elif not need.get("subject") and not prose_safe_alias(need["text"]):
-                need = {**need, "concept_ids": need.get("concept_ids") if not any(topics.values()) else []}
-            if _still_asked(need["text"], bool(need.get("concept_ids")), posting):
-                kept.append(need)
+        for stored in needs:
+            for need in _as_known_today(stored, topics, subjects):
+                if _still_asked(need["text"], bool(need.get("concept_ids")), posting):
+                    kept.append(need)
         yield posting.role, kept
 
 
 def asked_for(
     postings: Iterable[Posting | tuple[str, str, list[dict[str, Any]]]],
     resolve: Callable[[list[str]], dict[str, str | None]] | None = None,
+    subjects: Subjects | None = None,
 ) -> AskedForReport:
-    """What the postings ask for. `resolve` matches words to topics as M04 knows them now."""
+    """What the postings ask for. `resolve` matches words to topics as M04 knows them now, `subjects`
+    to whole subjects as M05 holds them."""
     given = [Posting(*posting) for posting in postings]
     words: dict[tuple[str, str], Counter[str]] = {}
     roles: dict[tuple[str, str], Counter[str]] = {}
     latest: dict[tuple[str, str], dict[str, Any]] = {}
     brought = [posting for posting in given if posting.extracted_by != NOT_A_POSTING]
-    for role, requirements in _read_again(brought, resolve):
+    for role, requirements in _read_again(brought, resolve, subjects):
         here: dict[tuple[str, str], dict[str, Any]] = {}
         for requirement in requirements:
             here.setdefault(_key(requirement), requirement)

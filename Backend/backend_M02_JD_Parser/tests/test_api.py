@@ -903,6 +903,22 @@ def test_a_slash_splits_only_when_the_ontology_knows_the_parts(client, m04):
     assert "CI" not in texts and "CD" not in texts
 
 
+def test_two_skills_joined_by_with_are_two_when_both_are_known(client, m04):
+    """The platform analysis page, 26 December: "team player with excellent communication" was in no topic."""
+    m04.up(
+        concepts=list(FALLBACK_CONCEPTS),
+        resolved={"Team player": "concept:teamwork", "communication": "concept:communication"},
+    )
+    body = _parsed(
+        client,
+        "Requirements:\n- Team player with excellent communication\n- Build pipelines with Docker\n- SQL\n",
+    )
+    texts = {r["text"].lower() for r in body["requirements"]}
+    assert {"team player", "communication"} <= texts
+    assert "team player with excellent communication" not in texts
+    assert "build pipelines" not in texts
+
+
 def test_with_m04_down_a_slash_compound_stays_whole(client, m04):
     """Rule 2: a missing dependency narrows scope, it does not fabricate.
 
