@@ -512,10 +512,23 @@ def _key(label: str) -> str:
 _CHOICE = re.compile(r"\s+/\s+")
 
 
+_JOINED = re.compile(r"\s+(?:and|&)\s+", re.IGNORECASE)
+
+
+def joined_parts(label: str, *, words: int = 2) -> list[str]:
+    """ "Lead Generation & Prospecting" is also asked for as "Lead Generation".
+
+    Only a side of at least `words` words: "Prospecting", or the "Algorithms" of "Data Structures and
+    Algorithms", says too little by itself to be found by its own name.
+    """
+    sides = [side.strip() for side in _JOINED.split(label) if side.strip()]
+    return [side for side in sides if len(side.split()) >= words] if len(sides) > 1 else []
+
+
 def _forms(label: str) -> list[str]:
-    """The label, then each side of a spaced-slash choice."""
+    """The label, then each side of a spaced-slash choice, then each full name it joins."""
     sides = [side.strip() for side in _CHOICE.split(label) if side.strip()]
-    return [label, *sides] if len(sides) > 1 else [label]
+    return [label, *(sides if len(sides) > 1 else []), *joined_parts(label)]
 
 
 def _match_key(label: str) -> str:

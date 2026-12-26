@@ -468,3 +468,11 @@ def test_what_the_resume_page_flagged_is_said_and_not_only_counted(matched, m01)
 
     assert risk(2)["title"].startswith("2 things") and risk(2)["detail"] == "Gap 0. Gap 1."
     assert risk(5)["detail"] == "Gap 0. Gap 1. Gap 2. Your Resume page lists them all."
+
+
+def test_a_joined_name_is_met_by_a_full_side_of_it():
+    from backend_M02_JD_Parser.match import joined_parts
+
+    assert joined_parts("Lead Generation & Prospecting") == ["Lead Generation"]
+    assert joined_parts("Data Structures and Algorithms") == ["Data Structures"]
+    assert joined_parts("Ownership and Accountability") == joined_parts("SQL") == []

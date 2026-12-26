@@ -765,6 +765,8 @@ export interface TailorHit {
   end: number;
   /** In the resume as uploaded, or only in an edited / added line. */
   natural: boolean;
+  /** Found by half of a joined name: evidence, and never the ground of an edit. */
+  half: boolean;
 }
 
 export type TailorStatus = "direct" | "partial" | "missing" | "alternative" | "unsupported";
