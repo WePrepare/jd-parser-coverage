@@ -308,7 +308,10 @@ def resolve_action_block(lines: list[str]) -> list[str]:
     matcher makes when two roles are too close.
     """
     things = known_things()
-    verdicts = [_object_and_reason(line, things) for line in lines]
+    verdicts = [
+        (line, "title") if _is_sub_heading(line) else _object_and_reason(line, things)
+        for line in lines
+    ]
 
     decided = [reason for _, reason in verdicts if reason in {"stripped", "no-run"}]
     verb_voiced = decided.count("stripped") > len(decided) / 2
@@ -512,6 +515,10 @@ _COMMON_ENGLISH = frozenset(
     views tables lists sets processes joins extends array arrays heap heaps
     structuring threads tuning exceptions tries pointers index indexes scheduling
     object objects instance instances
+    process thread string strings queue queues tree trees trap pipes loops charts
+    controls references promises triggers transaction transactions intervals setback
+    interpreter registers variables momentum raft helm consensus redundancy
+    distributions sales
     """.split()
 )
 
@@ -679,6 +686,24 @@ def _reads_as_a_list(line: str) -> bool:
     return named >= len(fragments) - 1
 
 
+#: A word that puts somebody in the line: "you will play a key role", "this role
+#: offers". A list of things has none.
+_SENTENCE = re.compile(
+    r"\b(?:you(?:'ll)?|we|our|your|they|their|who|will|"
+    r"(?:this|the)\s+(?:role|position|job|internship|opportunity|candidate))\b",
+    re.IGNORECASE,
+)
+
+
+def _is_sub_heading(line: str) -> bool:
+    """"Lead Generation & Prospecting", "Sales Conversion": a title inside a block
+    of duties. Its first word is not a verb to take off."""
+    if _BULLET.match(line) or line.rstrip().endswith((".", ",", ";")):
+        return False
+    words = [w for w in re.findall(r"[A-Za-z][\w-]*", line) if w.lower() not in {"and", "of", "or"}]
+    return 2 <= len(words) <= 4 and all(w[0].isupper() for w in words)
+
+
 def _list_lines(text: str) -> list[str]:
     """The lines of the document that are enumerating something."""
     lines = text.splitlines()
@@ -712,9 +737,14 @@ def _list_lines(text: str) -> list[str]:
     #: the blank immediately closed it, and the line holding six technologies
     #: was read as prose.
     started = False
+    #: Inside a paragraph, until a line of it ends in a full stop. A PDF breaks one
+    #: anywhere, and "programs and converting students into enrollments. This role
+    #: offers an excellent" is no more a list than the line it continues.
+    paragraph = False
 
     for line in lines:
         if not line.strip():
+            paragraph = False
             if started:
                 in_list = False
                 if in_actions:
@@ -770,6 +800,13 @@ def _list_lines(text: str) -> list[str]:
                 # "SKILLS" alone - the list is on the lines that follow.
                 in_list = True
                 started = False
+            continue
+
+        if in_list and not _BULLET.match(line) and (paragraph or _SENTENCE.search(line)):
+            # Not a list item, and not the end of the list either: "Role Overview" is
+            # a paragraph and then its duties. The model reads it (`prose_of`).
+            paragraph = not line.rstrip().endswith((".", ":", "!", "?"))
+            started = True
             continue
 
         if in_list:
@@ -857,6 +894,16 @@ def _fragments(line: str) -> list[str]:
                 if item and re.search(r"[A-Za-z]{2,}", item):
                     out.append(item)
     return out
+
+
+def names_the_role(label: str, role_title: str) -> bool:
+    """The job's own title, or its initials, is not something the job asks for:
+    "Job Description – Business Development Intern (BDI)" is a heading."""
+    said, title = normalise_alias(label), normalise_alias(role_title)
+    if not said or not title:
+        return False
+    initials = "".join(word[0] for word in title.split())
+    return said == title or (len(initials) > 1 and said == initials)
 
 
 def extract_surface_forms(text: str) -> list[str]:
