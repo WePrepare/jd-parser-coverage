@@ -21,6 +21,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { ApiError, api } from "@ai/core";
 import { identityHeaders } from "./components/candidate";
 import type {
+  AskedForReport,
   CompanyBrief,
   CompanyOption,
   DoorUsage,
@@ -55,6 +56,7 @@ export const m02Keys = {
   sessionCoverage: (sessionId: string, candidateId: string) =>
     ["m02", "session-coverage", sessionId, candidateId] as const,
   jd: (jdId: string) => ["m02", "jd", jdId] as const,
+  askedFor: ["m02", "asked-for"] as const,
   companies: (q: string) => ["m02", "companies", q] as const,
   drives: (companyId: string) => ["m02", "drives", companyId] as const,
   company: (jdId: string, candidateId: string) =>
@@ -123,6 +125,14 @@ export function useDeps() {
 /* ------------------------------------------------------------------ */
 /*  JDs                                                               */
 /* ------------------------------------------------------------------ */
+
+/** What all postings ask for, for the staff page that sets it beside the question bank. */
+export function useAskedFor() {
+  return useQuery({
+    queryKey: m02Keys.askedFor,
+    queryFn: () => api.get<AskedForReport>("/v1/jds/asked-for"),
+  });
+}
 
 export function useParseJd() {
   const qc = useQueryClient();

@@ -133,6 +133,9 @@ function Row({ job, candidateId }: { job: WorkspaceOut; candidateId: string }) {
             >
               Open
             </Link>
+            <Link to={`/mock/for/${job.jd_id}`} className="font-medium text-brand hover:text-brand-hover">
+              Practise
+            </Link>
             <button type="button" onClick={() => setRenaming(true)} className="text-ink-soft hover:text-ink">
               Rename
             </button>

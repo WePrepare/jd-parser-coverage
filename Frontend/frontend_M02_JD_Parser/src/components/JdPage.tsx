@@ -118,10 +118,8 @@ export function JdPage() {
           title={data.role_title}
           actions={
             <Link
-              to={`/mock?${new URLSearchParams({
-                jd: data.id,
-                label: [data.role_title, data.company_name].filter(Boolean).join(" · "),
-              })}`}
+              // 26 Dec: every kind of round for this job, and how often each was done (M06).
+              to={`/mock/for/${data.id}`}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
             >
               <Icon name="mic" size={16} />

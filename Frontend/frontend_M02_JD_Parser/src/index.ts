@@ -22,10 +22,14 @@ export { ParsePage } from "./components/ParsePage";
 export { JdPage } from "./components/JdPage";
 export { TailorPage } from "./components/TailorPage";
 export { SavedJobs } from "./components/SavedJobs";
-export { useCoverage, useJd, useParseJd, useDeps } from "./api";
+// useSavedJobs: the shell offers a student's saved jobs as what to practise for (2026-12-26).
+export { useAskedFor, useCoverage, useJd, useParseJd, useDeps, useSavedJobs } from "./api";
 export type {
+  AskedFor,
+  AskedForReport,
   Coverage,
   GapState,
   JobDescription,
   ConceptSource,
+  WorkspaceOut,
 } from "./types";

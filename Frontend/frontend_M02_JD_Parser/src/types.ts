@@ -858,6 +858,22 @@ export interface TailorSection {
   partial: string[];
 }
 
+/** 2026-12-26: one thing postings ask for, counted across all of them. Staff only. */
+export interface AskedFor {
+  text: string;
+  /** The topics it was matched to; none when we hold no topic for it. */
+  concept_ids: string[];
+  measured_by: string[];
+  postings: number;
+  /** The jobs that asked for it most often. */
+  roles: string[];
+}
+
+export interface AskedForReport {
+  postings: number;
+  requirements: AskedFor[];
+}
+
 export interface TailorReport {
   jd_id: string;
   candidate_id: string;
