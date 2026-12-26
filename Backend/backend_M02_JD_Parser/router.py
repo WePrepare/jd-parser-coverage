@@ -80,6 +80,7 @@ from .extract import (
     extract_surface_forms,
     find_disjunctions,
     locate,
+    names_the_role,
     prose_surfaces,
     slash_parts,
 )
@@ -586,7 +587,7 @@ def parse_jd(
     seen: set[str] = set()
     for label in surface_forms:
         key = normalise_alias(label)
-        if key and key not in seen:
+        if key and key not in seen and not names_the_role(label, payload.role_title):
             seen.add(key)
             labels.append(label)
     # A prose hit already inside a stated label ("RAG" in "RAG pipelines") is
