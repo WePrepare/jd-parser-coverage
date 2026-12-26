@@ -1485,7 +1485,7 @@ def parse_from_drive(
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Company drives need M15 Company Guider, which is not running. "
+                    "The company list isn't answering just now. "
                     "You can still paste the posting, upload it, or pick a role."
                 ),
             )

@@ -458,3 +458,13 @@ def test_what_the_resume_says_counts_beyond_its_skills_list():
 
     assert report["evidenced"] == ["Guardrails", "multi-agent systems", "AI"]
     assert report["unevidenced"] == ["Kubernetes", "Go"]
+
+
+def test_what_the_resume_page_flagged_is_said_and_not_only_counted(matched, m01):
+    def risk(count: int) -> dict:
+        flags = [{"kind": "timeline_gap", "explanation": f"Gap {n}."} for n in range(count)]
+        m01.up([_resume(red_flags=flags)])
+        return next(r for r in matched()["risks"] if "interviewer will ask" in r["title"])
+
+    assert risk(2)["title"].startswith("2 things") and risk(2)["detail"] == "Gap 0. Gap 1."
+    assert risk(5)["detail"] == "Gap 0. Gap 1. Gap 2. Your Resume page lists them all."

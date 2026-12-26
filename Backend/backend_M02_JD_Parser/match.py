@@ -610,15 +610,16 @@ def _risks(
 
     flags = resume.get("red_flags") or []
     if flags:
+        # What they are, in the resume page's own sentences: a count alone sent the student looking (26 Dec).
+        said = [str(f["explanation"]).strip() for f in flags if f.get("explanation")]
+        if len(flags) > len(said[:3]):
+            said = said[:3] + ["Your Resume page lists them all."]
         risks.append(
             Risk(
                 severity="medium",
                 title=f"{len(flags)} thing{'' if len(flags) == 1 else 's'} on your resume "
                 "an interviewer will ask about",
-                detail=(
-                    "Gaps, overlaps or unverifiable claims that M01 flagged. They are not "
-                    "disqualifying; they are the questions you should have an answer ready for."
-                ),
+                detail=" ".join(said),
             )
         )
 
