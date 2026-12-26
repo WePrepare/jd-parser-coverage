@@ -27,7 +27,8 @@ from typing import Any
 from ai_core import service
 from ai_core.concepts import normalise_alias
 from ai_core.dependencies import DependencyRegistry, DependencyStatus
-from ai_core.guard import candidate_guard
+from ai_core.guard import candidate_guard, require_role
+from ai_core.identity import Role
 from ai_core.mastery import SE_PRIOR
 from ai_core.models import USER_AGENT
 from fastapi import (
@@ -45,6 +46,7 @@ from sqlmodel import Session, select
 
 from backend_M02_JD_Parser.archetypes import ARCHETYPES, BY_ID, backfill_labels, candidates
 from backend_M02_JD_Parser.archetypes import match as match_archetype
+from backend_M02_JD_Parser.asked_for import AskedForReport, asked_for
 from backend_M02_JD_Parser.company import (
     CompanyBrief,
     build_brief,
@@ -779,6 +781,20 @@ def parse_jd(
     session.commit()
     session.refresh(jd)
     return jd
+
+
+@router.get(
+    "/jds/asked-for",
+    response_model=AskedForReport,
+    dependencies=[Depends(require_role(Role.admin, Role.placement_officer))],
+)
+def what_postings_ask_for(session: Session = Depends(get_db)):
+    """What all postings ask for, most asked first (`asked_for.py`). Staff see it beside the
+    question bank's own counts, to know what to write questions on next."""
+    rows = session.exec(
+        select(JobDescription.role_title, JobDescription.extracted_by, JobDescription.requirements)
+    ).all()
+    return asked_for((role, by or "", needs or []) for role, by, needs in rows)
 
 
 @router.get("/jds/{jd_id}", response_model=JobDescription)
