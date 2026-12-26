@@ -664,7 +664,7 @@ function RequirementRow({
             }
             className="text-xs text-ink-faint hover:text-brand"
           >
-            must-have
+            Mark as must-have
           </button>
         )}
         {onEdit && (
