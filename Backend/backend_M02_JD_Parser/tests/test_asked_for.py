@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from backend_M02_JD_Parser.asked_for import asked_for
 from backend_M02_JD_Parser.models import JobDescription
+from backend_M02_JD_Parser.subjects import Subjects
 
 
 def need(text: str, *concepts: str, **extra) -> dict:
@@ -124,6 +125,70 @@ def test_when_the_topics_cannot_be_reached_the_stored_ones_stay():
     )
     assert by_text(report)["SQL"].concept_ids == ["concept:sql_queries"]
     assert by_text(report)["Tally"].concept_ids == []
+
+
+TRACKS = [
+    {
+        "round_type": "oop_verbal",
+        "title": "OOP and language fundamentals",
+        "aliases": ["object-oriented programming"],
+        "concept_ids": ["concept:classes", "concept:inheritance", "concept:new_since"],
+    },
+    {
+        "round_type": "dbms_verbal",
+        "title": "Databases (DBMS and SQL)",
+        "concept_ids": ["concept:joins", "concept:sql_queries"],
+    },
+]
+
+
+def test_one_subject_is_one_row_with_todays_topics():
+    oop = ["concept:classes", "concept:inheritance"]
+    report = asked_for(
+        [
+            ("Backend Engineer", "lexicon", [need("OOP", *oop, subject=True)]),
+            ("Trainee", "lexicon", [need("OOPs", *oop, subject=True)]),
+            ("SDE", "lexicon", [need("OOPs")]),
+        ],
+        lambda labels: dict.fromkeys(labels),
+        Subjects(TRACKS),
+    )
+    assert [(r.text, r.postings, r.concept_ids) for r in report.requirements] == [
+        ("OOPs", 3, ["concept:classes", "concept:inheritance", "concept:new_since"])
+    ]
+
+
+def test_one_topic_is_not_widened_to_its_subject_while_m04_is_away():
+    report = asked_for(
+        [("Analyst", "lexicon", [need("SQL", "concept:sql_queries")])],
+        lambda labels: dict.fromkeys(labels),
+        Subjects(TRACKS),
+    )
+    assert by_text(report)["SQL"].concept_ids == ["concept:sql_queries"]
+
+
+def test_two_skills_joined_by_with_are_two():
+    topics = {"team player": "concept:teamwork", "communication": "concept:communication"}
+    posting = (
+        "Trainee",
+        "lexicon",
+        [need("team player with excellent communication", measured_by=["behavioural"])],
+        "Skills\nMust be a team player with excellent communication\n",
+    )
+    report = asked_for([posting], lambda labels: {label: topics.get(label) for label in labels})
+    assert {r.text: (r.concept_ids, r.measured_by) for r in report.requirements} == {
+        "team player": (["concept:teamwork"], ["behavioural"]),
+        "communication": (["concept:communication"], ["behavioural"]),
+    }
+
+
+def test_with_is_left_alone_when_only_one_side_is_known():
+    topics = {"Docker": "concept:docker"}
+    report = asked_for(
+        [("SDE", "lexicon", [need("deployment pipelines with Docker")])],
+        lambda labels: {label: topics.get(label) for label in labels},
+    )
+    assert [r.text for r in report.requirements] == ["deployment pipelines with Docker"]
 
 
 def test_a_header_field_is_not_a_skill():

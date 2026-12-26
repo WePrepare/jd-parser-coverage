@@ -1356,6 +1356,18 @@ def slash_parts(label: str) -> list[str]:
     return parts if len(parts) >= 2 and all(parts) else []
 
 
+_WITH = re.compile(r"\s+with\s+", re.IGNORECASE)
+
+
+def with_parts(label: str) -> list[str]:
+    """Both sides of "team player with excellent communication", or [].
+
+    Syntax only, like `slash_parts`: they are two requirements only when the ontology knows both.
+    """
+    parts = [_clean(part) for part in _WITH.split(label)]
+    return parts if len(parts) == 2 and all(parts) else []
+
+
 def _or_parts(label: str) -> list[str]:
     """The alternatives in an English disjunction, or [] if it is not one."""
     if not _HAS_OR.search(label):
